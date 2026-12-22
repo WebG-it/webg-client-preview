@@ -86,6 +86,38 @@ def main():
     check('...the schema version is the newest update file again', T.sql("SELECT version_id FROM jp_schemas WHERE extension_id=%s" % ext).strip() == versions()[-1])
     check('...and not one value of the links changed', snap_before == T.sql(snap))
     T.sql("DELETE FROM jp_webganteprima_links WHERE label='wgptest-sql'")
+
+    # a piece of the schema taken away by hand (as if a CAN FAIL statement had failed for a reason other than "already there"):
+    # the installation puts it back (postflight of the package), and reports an error only if it cannot
+    T.sql("INSERT INTO jp_webganteprima_links (article_id,token_hash,label,created,created_by,expires,approval_status) VALUES (695,REPEAT('e',64),'wgptest-sql',UTC_TIMESTAMP(),1,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 1 DAY),'approved')")
+    T.sql("ALTER TABLE jp_webganteprima_links DROP COLUMN csrf_seed")
+    T.sql("ALTER TABLE jp_webganteprima_links DROP COLUMN approval_comment")
+    T.sql("ALTER TABLE jp_webganteprima_responses DROP INDEX idx_link_id")
+    gone = T.sql("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='jp_webganteprima_links' AND COLUMN_NAME IN ('csrf_seed','approval_comment')").strip()
+    check('two columns and one index removed by hand', gone == '0')
+    r = subprocess.run(['sudo', 'docker', 'exec', '-u', 'www-data', 'joomla-prove-j6-1', 'php', 'cli/joomla.php', 'extension:install', '--path=/tmp/sqlrerun.zip'], capture_output=True, text=True)
+    back = T.sql("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='jp_webganteprima_links' AND COLUMN_NAME IN ('csrf_seed','approval_comment')").strip()
+    idx = T.sql("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='jp_webganteprima_responses' AND INDEX_NAME='idx_link_id'").strip()
+    check('the installation puts the columns and the index back', 'successfully' in r.stdout and back == '2' and idx == '2', 'columns %s, index rows %s, %s' % (back, idx, (r.stdout + r.stderr).strip()[-60:]))
+    check('...and the data of the link is still there', T.sql("SELECT approval_status FROM jp_webganteprima_links WHERE label='wgptest-sql'").strip() == 'approved')
+    # when it cannot be put back the installation says so: take the ALTER privilege from the user of the site for a moment
+    user = subprocess.run(['sudo', 'docker', 'exec', T.DB, 'sh', '-c', 'echo $MARIADB_USER'], capture_output=True, text=True).stdout.strip()
+    grants = T.sql("SHOW GRANTS FOR '%s'@'%%'" % user)
+    if user and 'ALL PRIVILEGES' in grants:
+        try:
+            T.sql("REVOKE ALTER ON joomla.* FROM '%s'@'%%'" % user)
+            T.sql("ALTER TABLE jp_webganteprima_links DROP COLUMN approval_at")
+            r = subprocess.run(['sudo', 'docker', 'exec', '-u', 'www-data', 'joomla-prove-j6-1', 'php', 'cli/joomla.php', 'extension:install', '--path=/tmp/sqlrerun.zip'], capture_output=True, text=True)
+            out = r.stdout + r.stderr
+            check('a piece that cannot be put back: the installation shows an error naming the piece', 'could not be added' in out and 'approval_at' in out, out.strip()[-120:])
+        finally:
+            T.sql("GRANT ALTER ON joomla.* TO '%s'@'%%'" % user)
+        r = subprocess.run(['sudo', 'docker', 'exec', '-u', 'www-data', 'joomla-prove-j6-1', 'php', 'cli/joomla.php', 'extension:install', '--path=/tmp/sqlrerun.zip'], capture_output=True, text=True)
+        have = T.sql("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='jp_webganteprima_links' AND COLUMN_NAME='approval_at'").strip()
+        check('with the privilege back the installation repairs it', 'successfully' in r.stdout and have == '1', (r.stdout + r.stderr).strip()[-80:])
+    else:
+        check('(skipped) the user of the test site does not have ALL PRIVILEGES', True)
+    T.sql("DELETE FROM jp_webganteprima_links WHERE label='wgptest-sql'")
     print('\n%d/%d passed' % (sum(results), len(results)))
     sys.exit(0 if all(results) else 1)
 

@@ -9,4 +9,4 @@ Checker: joomla-extensions/jedchecker develop, commit 3feba61 (14 rules). Joomla
 - warning [encoding] /packages/com_webganteprima/admin/src/Service/LinkStore.php:48 You've used encoding in this file. This is not an error, but a JED editor will have to review this file.
 - warning [encoding] /packages/com_webganteprima/admin/src/Service/TokenVault.php:68 You've used encoding in this file. This is not an error, but a JED editor will have to review this file.
 - warning [encoding] /packages/com_webganteprima/admin/src/Service/TokenVault.php:81 You've used encoding in this file. This is not an error, but a JED editor will have to review this file.
-- warning [encoding] /script.php:86 You've used encoding in this file. This is not an error, but a JED editor will have to review this file.
+- warning [encoding] /script.php:148 You've used encoding in this file. This is not an error, but a JED editor will have to review this file.

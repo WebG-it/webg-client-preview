@@ -15,6 +15,7 @@
 
 use Joomla\CMS\Factory;
 use Joomla\CMS\Installer\InstallerAdapter;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\Installer\InstallerScriptInterface;
 use Joomla\Database\DatabaseInterface;
 
@@ -43,6 +44,12 @@ return new class () implements InstallerScriptInterface {
     {
         if ($type === 'install' || $type === 'update') {
             $this->ensureKey();
+
+            // The SQL update scripts mark their ALTER statements "CAN FAIL" so that they can be run again; here we make sure nothing
+            // that failed for another reason went unnoticed: every column and index of this version has to be there.
+            if (!$this->ensureSchema()) {
+                return false;
+            }
         }
 
         if ($type !== 'install') {
@@ -66,6 +73,61 @@ return new class () implements InstallerScriptInterface {
             }
         } catch (\Throwable $e) {
             // Non-fatal: the plugins can be enabled from the Plugins manager.
+        }
+
+        return true;
+    }
+
+    /**
+     * What the database must have after install or update: column => definition, index => definition. A missing piece is added
+     * again with a plain ALTER (no CAN FAIL marker); if that fails too the installation reports an error.
+     */
+    private const COLUMNS = [
+        'csrf_seed'        => "`csrf_seed` char(32) NOT NULL DEFAULT '' AFTER `uses`",
+        'approval_status'  => "`approval_status` varchar(12) NOT NULL DEFAULT 'pending' AFTER `csrf_seed`",
+        'approval_comment' => '`approval_comment` text DEFAULT NULL AFTER `approval_status`',
+        'approval_at'      => '`approval_at` datetime DEFAULT NULL AFTER `approval_comment`',
+        'token_enc'        => '`token_enc` varchar(255) DEFAULT NULL AFTER `token_hash`',
+    ];
+
+    private function ensureSchema(): bool
+    {
+        $app  = Factory::getApplication();
+        $lang = $app->getLanguage();
+        $lang->load('com_webganteprima', JPATH_ADMINISTRATOR);
+
+        try {
+            $db      = Factory::getContainer()->get(DatabaseInterface::class);
+            $links   = '#__webganteprima_links';
+            $answers = '#__webganteprima_responses';
+            $have    = array_keys($db->getTableColumns($links, true));
+            $missing = [];
+
+            foreach (self::COLUMNS as $name => $ddl) {
+                if (!\in_array($name, $have, true)) {
+                    $missing[$name] = 'ALTER TABLE ' . $db->quoteName($links) . ' ADD COLUMN ' . $ddl;
+                }
+            }
+
+            $keys = array_map(static fn ($k) => $k->Key_name ?? '', (array) $db->getTableKeys($answers));
+
+            if (!\in_array('idx_link_id', $keys, true)) {
+                $missing['idx_link_id'] = 'ALTER TABLE ' . $db->quoteName($answers) . ' ADD INDEX `idx_link_id` (`link_id`, `id`)';
+            }
+
+            foreach ($missing as $name => $sql) {
+                try {
+                    $db->setQuery($sql)->execute();
+                } catch (\Throwable $e) {
+                    $app->enqueueMessage(Text::sprintf('COM_WEBGANTEPRIMA_SCHEMA_REPAIR_FAILED', $name, $e->getMessage()), 'error');
+
+                    return false;
+                }
+            }
+        } catch (\Throwable $e) {
+            $app->enqueueMessage(Text::sprintf('COM_WEBGANTEPRIMA_SCHEMA_REPAIR_FAILED', '-', $e->getMessage()), 'error');
+
+            return false;
         }
 
         return true;

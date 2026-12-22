@@ -169,6 +169,33 @@ def main():
         check('mail: a title with a line break does not inject a header', not re.search(r'(?im)^bcc:', headers) and 'evil2' not in headers, '')
         T.sql("UPDATE jp_content SET title='%s' WHERE id=%d" % (title0.replace("'", "''"), A))
 
+        # ---- the answer cannot be saved (not the form, not the limit): its own message
+        T.sql("RENAME TABLE jp_webganteprima_responses TO jp_wgp_resp_away")
+        try:
+            r = post(u1, {'wgp_do': 'approve', 'wgp_csrf': c1})
+        finally:
+            T.sql("RENAME TABLE jp_wgp_resp_away TO jp_webganteprima_responses")
+        check('answer that cannot be saved: a message of its own, not "form expired", no redirect', r.status_code != 303 and 'could not be saved' in r.text and 'form has expired' not in r.text)
+
+        # ---- the mail that fails goes to the log of the component (never with the text of the customer)
+        subprocess.run(['sudo', 'docker', 'exec', C, 'sh', '-c', "printf '#!/bin/sh\\nexit 1\\n' > /usr/local/bin/wgpsendmail && chmod 755 /usr/local/bin/wgpsendmail && rm -f /var/www/html/administrator/logs/com_webganteprima.php"])
+        options(enabled=1, per_hour=50, extra='')
+        csrf_now = csrf_of(T.get(u1)[2])
+        post(u1, {'wgp_do': 'changes', 'wgp_csrf': csrf_now, 'wgp_comment': 'SECRETCOMMENTXYZ please'})
+        time.sleep(2)
+        log = subprocess.run(['sudo', 'docker', 'exec', C, 'sh', '-c', 'cat /var/www/html/administrator/logs/com_webganteprima.php 2>/dev/null'], capture_output=True, text=True).stdout
+        check('mail failed (sendmail exits 1): a line in the log of the component', 'could not be sent' in log and 'com_webganteprima' in log, log.strip()[-120:])
+        check('...and the log has nothing typed by the customer', 'SECRETCOMMENTXYZ' not in log)
+        subprocess.run(['sudo', 'docker', 'exec', C, 'sh', '-c', 'rm -f /var/www/html/administrator/logs/com_webganteprima.php'])
+        cli('config:set', 'sendmail=/nonexistent/sendmail')
+        csrf_now = csrf_of(T.get(u1)[2])
+        post(u1, {'wgp_do': 'approve', 'wgp_csrf': csrf_now})
+        time.sleep(2)
+        log = subprocess.run(['sudo', 'docker', 'exec', C, 'sh', '-c', 'cat /var/www/html/administrator/logs/com_webganteprima.php 2>/dev/null'], capture_output=True, text=True).stdout
+        check('mailer that cannot even start: a line in the log too', 'could not be sent' in log, log.strip()[-120:])
+        cli('config:set', 'sendmail=/usr/local/bin/wgpsendmail')
+        options(enabled=1, per_hour=50, extra='extra@example.invalid, bad address, second@example.invalid')
+
         # ---- rate limit: 3 per hour for this link (3 answers so far in the last hour: approve, changes, approve + 1)
         cnt = int(T.sql("SELECT COUNT(*) FROM jp_webganteprima_responses WHERE link_id=%s" % lid1).strip())
         options(enabled=1, per_hour=cnt, extra='extra@example.invalid')      # the limit equals the answers already given: the next one is over it

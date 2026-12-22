@@ -111,6 +111,23 @@ def main():
         n_now = mail_count()
         time.sleep(7)
         check('...the mail arrives after the response', n_now == 0 and mail_count() == 1, 'at once %d, later %d' % (n_now, mail_count()))
+        # the customer closes the connection the very moment he sends the answer: it is saved and the mail goes out anyway
+        import socket
+        A.clear_mails()
+        T.sql("DELETE FROM jp_webganteprima_responses WHERE article_id=%d" % Aid)
+        T.sql("DELETE FROM jp_webganteprima_links WHERE %s" % T.SC)
+        tok = T.new_token(); T.seed(Aid, tok)
+        u = T.url(Aid, tok)
+        csrf = A.csrf_of(A.page(u).text)
+        body = 'wgp_do=approve&wgp_csrf=' + csrf
+        host, port = T.BASE.replace('http://', '').split(':')
+        sk = socket.create_connection((host, int(port)))
+        sk.sendall(('POST %s HTTP/1.1\r\nHost: %s:%s\r\nX-Forwarded-Proto: https\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s' % (u, host, port, len(body), body)).encode())
+        sk.close()      # gone, without reading a byte
+        time.sleep(9)
+        check('client gone at once: the answer is saved', T.sql("SELECT COUNT(*) FROM jp_webganteprima_responses WHERE article_id=%d" % Aid).strip() == '1')
+        check('client gone at once: the mail is sent all the same', mail_count() == 1, '%d mails' % mail_count())
+
         # the page is back at once also when the mail cannot be sent at all
         A.cli('config:set', 'mailonline=0')
         csrf = A.csrf_of(A.page(u).text)

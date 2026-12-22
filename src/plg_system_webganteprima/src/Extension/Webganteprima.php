@@ -175,6 +175,9 @@ final class Webganteprima extends CMSPlugin implements SubscriberInterface
      */
     private function processAnswer(object $article, array $answers): void
     {
+        // A customer who closes the page the moment he presses the button must still get his answer saved and the mail sent.
+        ignore_user_abort(true);
+
         $app  = $this->getApplication();
         $post = $app->getInput()->post;
         $link = $this->answerLink;
@@ -220,7 +223,8 @@ final class Webganteprima extends CMSPlugin implements SubscriberInterface
         }
 
         if ($result !== ApprovalStore::RECORDED) {
-            $this->notice = 'invalid';
+            // Not the form (expired, wrong) and not the limit: the answer could not be saved.
+            $this->notice = 'failed';
 
             return;
         }
@@ -263,6 +267,8 @@ final class Webganteprima extends CMSPlugin implements SubscriberInterface
 
         if (\function_exists('fastcgi_finish_request')) {
             fastcgi_finish_request();
+        } elseif (\function_exists('litespeed_finish_request')) {
+            litespeed_finish_request();
         } else {
             while (ob_get_level() > 0) {
                 @ob_end_flush();
@@ -433,7 +439,7 @@ final class Webganteprima extends CMSPlugin implements SubscriberInterface
         }
 
         if ($this->notice !== '') {
-            $key = ['csrf' => 'EXPIRED', 'comment' => 'COMMENT_NEEDED', 'rate' => 'TOO_MANY', 'invalid' => 'EXPIRED'][$this->notice] ?? 'EXPIRED';
+            $key = ['csrf' => 'EXPIRED', 'comment' => 'COMMENT_NEEDED', 'rate' => 'TOO_MANY', 'invalid' => 'EXPIRED', 'failed' => 'FAILED'][$this->notice] ?? 'EXPIRED';
             $out .= '<strong>' . $e(Text::_('PLG_SYSTEM_WEBGANTEPRIMA_NOTICE_' . $key)) . '</strong> ';
         }
 

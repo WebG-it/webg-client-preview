@@ -15,6 +15,7 @@ namespace WebG\Component\Webganteprima\Administrator\Service;
 
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Log\Log;
 use Joomla\CMS\Mail\MailerFactoryInterface;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
@@ -95,9 +96,34 @@ final class ApprovalMail
                 $mailer->addRecipient($to);
             }
 
-            return $mailer->Send() === true;
-        } catch (\Throwable $e) {
+            if ($mailer->Send() === true) {
+                return true;
+            }
+
+            self::log(Text::sprintf('COM_WEBGANTEPRIMA_LOG_MAIL_FAILED', self::oneLine((string) ($mailer->ErrorInfo ?? ''), 200)));
+
             return false;
+        } catch (\Throwable $e) {
+            self::log(Text::sprintf('COM_WEBGANTEPRIMA_LOG_MAIL_FAILED', self::oneLine($e->getMessage(), 200)));
+
+            return false;
+        }
+    }
+
+    /** Write to the log of the component (administrator/logs/com_webganteprima.php), never anything typed by the customer. */
+    private static function log(string $message): void
+    {
+        static $registered = false;
+
+        try {
+            if (!$registered) {
+                Log::addLogger(['text_file' => 'com_webganteprima.php'], Log::ALL, ['com_webganteprima']);
+                $registered = true;
+            }
+
+            Log::add($message, Log::WARNING, 'com_webganteprima');
+        } catch (\Throwable $e) {
+            // a log that cannot be written must never get in the way
         }
     }
 }
