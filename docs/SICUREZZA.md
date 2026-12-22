@@ -1,4 +1,4 @@
-# Sicurezza di WebG Anteprima clienti (0.1.1)
+# Sicurezza di WebG Anteprima clienti (0.1.2)
 
 Documento per la revisione di sicurezza. Il codice e' piccolo: `src/com_webganteprima/admin/src/Service/` (token,
 accesso), `src/plg_system_webganteprima/src/` (servire l'anteprima), `Controller/LinkController.php` (creare e revocare).
@@ -24,6 +24,9 @@ Richiesta di Marco: poter ricopiare un link gia' generato. Il compromesso, detto
   solo se manca; non e' nel manifest, quindi aggiornamenti e reinstallazioni non la toccano ne' la cancellano. Letta come testo (non
   `include`: nessuna copia in opcache puo' servire una chiave vecchia dopo una sostituzione). Se il file manca se ne crea una nuova:
   i link vecchi restano validi per i visitatori, ma non si ricopiano piu' (risposta 410).
+- Pubblicazione della chiave senza sovrascrivere: il file temporaneo nasce con umask 0077 (0600) e si collega a `key.php` con `link()`, che
+  non sostituisce un file esistente (dove i link fisici non ci sono, creazione esclusiva `x`): due richieste che la creano insieme restano con la
+  stessa chiave (provato con dodici processi, `t_key.py`). Un file danneggiato non viene mai sovrascritto: la funzione resta spenta.
 - Chi ha database **e** file system insieme (un backup completo del sito, per esempio) puo' decifrare i link attivi. Si consiglia di
   escludere `key.php` dai backup del sito, o di tenerne i backup separati dal database. Se il server si compromette del tutto, la
   chiave e' li': il limite e' quello di qualunque chiave tenuta dal sito, ed e' la ragione per cui i link hanno scadenza e revoca.

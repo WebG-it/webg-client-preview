@@ -63,34 +63,67 @@ final class KeyStore
     {
         $file = self::path();
 
-        // A file that exists but does not hold a valid key is never overwritten silently: the feature stays off.
-        if (is_file($file) || !is_dir(\dirname($file)) || !is_writable(\dirname($file))) {
-            return null;
-        }
-
-        $key  = random_bytes(SODIUM_CRYPTO_SECRETBOX_KEYBYTES);
-        $code = "<?php\n\\defined('_JEXEC') or die;\n\nreturn '" . base64_encode($key) . "';\n";
-        $tmp  = $file . '.' . bin2hex(random_bytes(4)) . '.tmp';
-
-        if (@file_put_contents($tmp, $code, LOCK_EX) === false) {
-            return null;
-        }
-
-        @chmod($tmp, 0600);
-
-        // If another request created the key meanwhile, ours is dropped and theirs is used.
+        // A file that exists is never overwritten: if it holds a valid key it is used, otherwise the feature stays off.
         if (is_file($file)) {
-            @unlink($tmp);
-
             return self::load();
         }
 
-        if (!@rename($tmp, $file)) {
-            @unlink($tmp);
-
+        if (!is_dir(\dirname($file)) || !is_writable(\dirname($file))) {
             return null;
         }
 
-        return self::load();
+        $code = "<?php\n\\defined('_JEXEC') or die;\n\nreturn '" . base64_encode(random_bytes(SODIUM_CRYPTO_SECRETBOX_KEYBYTES)) . "';\n";
+
+        return self::publish($file, $code) ? self::load() : null;
+    }
+
+    /**
+     * Put $code in $file WITHOUT ever replacing a file that is already there (two requests creating the key at the
+     * same time end up with the key of whoever came first). The content is written to a private temporary file (umask
+     * 0077, so it is never readable by others, not even for an instant) and then linked in place: link() fails if the
+     * target exists. Where hard links are not available the target is created exclusively ('x') instead.
+     */
+    private static function publish(string $file, string $code): bool
+    {
+        $old = umask(0077);
+
+        try {
+            $tmp    = $file . '.' . bin2hex(random_bytes(6)) . '.tmp';
+            $handle = @fopen($tmp, 'xb');
+
+            if ($handle === false) {
+                return false;
+            }
+
+            $written = fwrite($handle, $code);
+            fclose($handle);
+
+            if ($written !== \strlen($code)) {
+                @unlink($tmp);
+
+                return false;
+            }
+
+            $linked = @link($tmp, $file);
+            @unlink($tmp);
+
+            if ($linked || is_file($file)) {
+                // Ours, or created meanwhile by someone else: either way the file is there, never overwritten.
+                return true;
+            }
+
+            $handle = @fopen($file, 'xb');
+
+            if ($handle === false) {
+                return is_file($file);
+            }
+
+            $written = fwrite($handle, $code);
+            fclose($handle);
+
+            return $written === \strlen($code);
+        } finally {
+            umask($old);
+        }
     }
 }

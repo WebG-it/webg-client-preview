@@ -98,6 +98,26 @@ def main():
         sql("UPDATE jp_content SET introtext='%s' WHERE id=%d" % (orig.replace("\\", "\\\\").replace("'", "''"), A))
         sql("DELETE FROM jp_webganteprima_links WHERE %s" % SC)
 
+    # JSON-LD with the five forms of the separator: no token left, no separator left behind
+    tj = new_token(); seed(A, tj)
+    seps = ['&', '&amp;', '%26', '\\\\u0026', '\\\\u0026amp;']
+    urls = []
+    for i, sp in enumerate(seps):
+        urls.append('"u%d":"https:\\\\/\\\\/example.test\\\\/p%d?catid=2%swgp=%s"' % (i, i, sp, tj))
+        urls.append('"v%d":"https:\\\\/\\\\/example.test\\\\/q%d?wgp=%s%sz=1"' % (i, i, tj, sp))
+        urls.append('"w%d":"https:\\\\/\\\\/example.test\\\\/r%d?wgp=%s"' % (i, i, tj))
+    injj = '<script type="application/ld+json">{' + ','.join(urls) + '}</script><p>Testo segreto A</p>'
+    sql("UPDATE jp_content SET introtext='%s' WHERE id=%d" % (injj.replace("\\", "\\\\").replace("'", "''"), A))
+    try:
+        s, h, b = get(url(A, tj))
+        lds = [x for x in re.findall(r'<script[^>]*application/ld\+json[^>]*>.*?</script>', b, re.S) if 'example.test' in x]
+        ld = lds[0] if lds else ''
+        check('JSON-LD: no "wgp=" in any of the 15 urls (5 separator forms, wgp first, middle and last)', len(lds) == 1 and 'wgp=' not in ld and tj not in ld, ld[:100])
+        check('JSON-LD: nothing but the parameter was cut', ('catid=2"' in ld) and ('?z=1"' in ld) and ('r0"' in ld or '\\/r0' in ld) and not re.search(r'(&amp;|&|%26|u0026|u0026amp;)"', ld), '')
+    finally:
+        sql("UPDATE jp_content SET introtext='%s' WHERE id=%d" % (orig.replace("\\", "\\\\").replace("'", "''"), A))
+        sql("DELETE FROM jp_webganteprima_links WHERE %s" % SC)
+
     # the token does not open other content
     s, h, b = get(url(B, t))
     check('token of A on article B: 404, same as standard', s == 404 and 'Testo segreto B' not in b and s == get(url(B))[0])

@@ -7,14 +7,14 @@
         <element>pkg_webganteprima</element>
         <type>package</type>
         <client>site</client>
-        <version>0.1.1</version>
+        <version>0.1.2</version>
         <maintainer>Marco Galassi (WebG)</maintainer>
         <maintainerurl>https://www.webg.it</maintainerurl>
         <infourl title="WebG Anteprima clienti">https://github.com/WebG-it/webganteprima</infourl>
         <downloads>
-            <downloadurl type="full" format="zip">https://raw.githubusercontent.com/WebG-it/webganteprima/main/dist/pkg_webganteprima-0.1.1.zip</downloadurl>
+            <downloadurl type="full" format="zip">https://raw.githubusercontent.com/WebG-it/webganteprima/main/dist/pkg_webganteprima-0.1.2.zip</downloadurl>
         </downloads>
-        <sha256>f120edc4d4a18b2c41f68467d7a3139d90b8bc3f30d6fc76e980d4cd0bcbada7</sha256>
+        <sha256>60872838059b07f6d408109a1104498722361c27c974b5465a68fe1265b81b9e</sha256>
         <tags>
             <tag>stable</tag>
         </tags>

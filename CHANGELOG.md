@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.2, 22-12-2026 (pacchetto, componente e plugin): rifiniture dopo la revisione di sicurezza
+
+1. **Metadati**: nella pagina d'anteprima il token viene tolto da `og:url`, `twitter:url` e dai `url` del JSON-LD anche quando il separatore e' scritto `\u0026amp;` (un indirizzo con `&amp;` passato dal JSON). Provato con tutte e cinque le forme (`&`, `&amp;`, `%26`, `\u0026`, `\u0026amp;`).
+2. **Chiave della ricopia**: viene pubblicata senza mai sovrascrivere un file gia' presente (due richieste che la creano insieme restano con la stessa chiave) e il file temporaneo nasce con permessi 0600 (umask 0077), anche nello script del pacchetto.
+Nessun cambiamento ai dati: si aggiorna da "Trova aggiornamenti" dalla 0.1.0 o dalla 0.1.1.
+
 ## 0.1.1, 22-12-2026 (pacchetto e componente): Copia funziona anche nella finestra, Copia link dalla lista
 
 **Correzione.** Il pulsante "Copia" del link non copiava nella finestra della barra dell'articolo: lo script non veniva caricato (asset con percorso sbagliato). Ora funziona anche nella finestra: copia dentro il clic con una copia sincrona e, solo se non riesce, con l'API Appunti del browser; dice "Copiato" solo se la copia e' riuscita, altrimenti seleziona il link e scrive "Premi Ctrl+C". Provato in un Chromium vero, aprendo la finestra dalla barra.

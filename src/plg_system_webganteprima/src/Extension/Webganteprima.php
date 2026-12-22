@@ -194,11 +194,15 @@ final class Webganteprima extends CMSPlugin implements SubscriberInterface
         ) ?? $body;
     }
 
-    /** Remove "wgp=<token>" from the query string forms found in a piece of HTML or JSON. */
+    /**
+     * Remove "wgp=<token>" from the query string forms found in a piece of HTML or JSON. No separator is left behind
+     * (also when wgp was the last parameter) and the "?" goes when it was the only one.
+     */
     public static function stripToken(string $text): string
     {
         $t   = LinkStore::PARAM . '=[A-Za-z0-9_-]{43}';
-        $sep = '(?:&amp;|&|\\\\u0026|%26)';
+        // The separator may be written &, &amp;, %26, \\u0026 or \\u0026amp; (JSON of an address that was HTML-escaped): longest first.
+        $sep = '(?:\\\\u0026amp;|\\\\u0026|&amp;|&|%26)';
 
         // &wgp=..., any separator written as & , &amp; , \u0026
         $text = preg_replace('#' . $sep . $t . '#', '', $text) ?? $text;

@@ -125,7 +125,7 @@ $csrf      = \Joomla\CMS\Session\Session::getFormToken();
                             <?php endif; ?>
                         </td>
                         <td class="text-end">
-                            <?php if ($link->copyable && $this->keyAvailable) : ?>
+                            <?php if ((!empty($link->copyable)) && $this->keyAvailable) : ?>
                                 <button type="button" class="btn btn-sm btn-outline-primary"
                                         data-wgp-reveal="1"
                                         data-wgp-action="<?php echo htmlspecialchars($revealUrl, ENT_QUOTES, 'UTF-8'); ?>"
@@ -138,7 +138,7 @@ $csrf      = \Joomla\CMS\Session\Session::getFormToken();
                                     <?php echo Text::_('COM_WEBGANTEPRIMA_COPY_AGAIN'); ?>
                                 </button>
                             <?php else : ?>
-                                <span title="<?php echo htmlspecialchars(Text::_($link->copyable ? 'COM_WEBGANTEPRIMA_COPY_AGAIN_NOKEY' : 'COM_WEBGANTEPRIMA_COPY_AGAIN_OLD'), ENT_QUOTES, 'UTF-8'); ?>">
+                                <span title="<?php echo htmlspecialchars(Text::_(!empty($link->copyable) ? 'COM_WEBGANTEPRIMA_COPY_AGAIN_NOKEY' : 'COM_WEBGANTEPRIMA_COPY_AGAIN_OLD'), ENT_QUOTES, 'UTF-8'); ?>">
                                     <button type="button" class="btn btn-sm btn-outline-secondary" disabled><?php echo Text::_('COM_WEBGANTEPRIMA_COPY_AGAIN'); ?></button>
                                 </span>
                             <?php endif; ?>

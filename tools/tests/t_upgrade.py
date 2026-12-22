@@ -2,7 +2,7 @@
 """Upgrade from the previous release (git ref, default the tag v0.1.0) to the package in dist/ on the Joomla 6 test site, with links
 that already exist: they must keep working, the new column and the key must appear, an existing key must survive a
 reinstall, old links get a disabled Copy button, new ones an enabled one. Env: WGP_USER, WGP_PASS."""
-import glob, hashlib, os, re, subprocess, sys, tempfile
+import glob, hashlib, os, re, subprocess, sys, tempfile, time
 import t_frontend as T
 import t_backend as Bk
 
@@ -28,7 +28,9 @@ def cli(*a):
 def install(zipf):
     sh('sudo', 'docker', 'cp', zipf, C + ':/tmp/up.zip')
     sh('sudo', 'docker', 'exec', C, 'chown', 'www-data', '/tmp/up.zip')
-    return cli('extension:install', '--path=/tmp/up.zip')
+    out = cli('extension:install', '--path=/tmp/up.zip')
+    time.sleep(4)   # let opcache revalidate the replaced files (it checks timestamps every 2 seconds)
+    return out
 
 
 def pkg_id():
@@ -43,7 +45,7 @@ def main():
     arch = subprocess.run(['git', '-C', here, 'archive', ref], capture_output=True).stdout
     subprocess.run(['tar', '-x', '-C', old_dir], input=arch)
     subprocess.run([sys.executable, os.path.join(old_dir, 'tools', 'build.py')], capture_output=True, cwd=old_dir)
-    old_zip = glob.glob(os.path.join(old_dir, 'dist', 'pkg_webganteprima-*.zip'))[0]
+    old_zip = sorted(glob.glob(os.path.join(old_dir, 'dist', 'pkg_webganteprima-*.zip')), key=lambda p: [int(x) for x in re.findall(r'\d+', os.path.basename(p))])[-1]
     print('from %s to %s' % (os.path.basename(old_zip), os.path.basename(new_zip)))
 
     # clean slate: old release installed
@@ -52,8 +54,10 @@ def main():
     out = install(old_zip)
     check('previous release installed', 'successfully' in out, out.strip().splitlines()[-1] if out.strip() else '')
     has_col = T.sql("SHOW COLUMNS FROM jp_webganteprima_links LIKE 'token_enc'").strip()
-    check('previous release has no token_enc column', has_col == '')
-    check('previous release has no key file', sh('sudo', 'docker', 'exec', C, 'ls', KEY).find('No such') >= 0)
+    prev_has_enc = has_col != ''
+    print('previous release %s a token_enc column' % ('has' if prev_has_enc else 'has no'))
+    if not prev_has_enc:
+        check('previous release has no key file', sh('sudo', 'docker', 'exec', C, 'ls', KEY).find('No such') >= 0)
 
     # links made by the previous release: 5 through its window (3 on A with different durations, 1 on B, 1 on the scheduled
     # article) and 1 hash-only row, as 0.1.0 stores them. They are the links already sent to customers.
@@ -85,18 +89,27 @@ def main():
 
     check('before the upgrade every link opens the preview', all(opens(a, u) for a, u, _ in sent))
 
+    key_before = hashlib.sha256(sh('sudo', 'docker', 'exec', C, 'cat', KEY).encode()).hexdigest() if prev_has_enc else None
+
     # upgrade
     out = install(new_zip)
     check('upgrade installed', 'successfully' in out, out.strip().splitlines()[-1] if out.strip() else '')
     check('column token_enc added', 'token_enc' in T.sql("SHOW COLUMNS FROM jp_webganteprima_links LIKE 'token_enc'"))
     after = snap()
     check('no row deleted, hash, expiry and article id of every link unchanged', before == after and len(after.splitlines()) == 6)
-    check('existing links have no encrypted copy yet', T.sql("SELECT COUNT(*) FROM jp_webganteprima_links WHERE token_enc IS NOT NULL AND %s" % T.SC).strip() == '0')
+    n_enc = T.sql("SELECT COUNT(*) FROM jp_webganteprima_links WHERE token_enc IS NOT NULL AND %s" % T.SC).strip()
+    check('copies: none for 0.1.0 links, kept for 0.1.1 links (5 of 6, the sixth is hash-only)', n_enc == ('5' if prev_has_enc else '0'), n_enc)
     check('after the upgrade the SAME urls open the preview (200, banner, noindex, no-referrer), all six', all(opens(a, u) for a, u, _ in sent))
-    check('key file created by the upgrade', sh('sudo', 'docker', 'exec', C, 'ls', KEY).strip().endswith('key.php'))
+    if prev_has_enc:
+        key_after = hashlib.sha256(sh('sudo', 'docker', 'exec', C, 'cat', KEY).encode()).hexdigest()
+        check('the key of the previous release is kept by the upgrade (not replaced)', key_before == key_after)
+    else:
+        check('key file created by the upgrade', sh('sudo', 'docker', 'exec', C, 'ls', KEY).strip().endswith('key.php'))
     mode = sh('sudo', 'docker', 'exec', C, 'stat', '-c', '%a %U', KEY).strip()
     check('key file mode 600, owned by the web user', mode.startswith('600') and 'www-data' in mode, mode)
-    check('schema version 0.1.1', T.sql("SELECT version_id FROM jp_schemas WHERE extension_id=(SELECT extension_id FROM jp_extensions WHERE element='com_webganteprima' AND type='component')").strip() == '0.1.1')
+    new_ver = re.search(r'pkg_webganteprima-([0-9.]+)\.zip', new_zip).group(1)
+    check('schema version is the latest update file (0.1.1)', T.sql("SELECT version_id FROM jp_schemas WHERE extension_id=(SELECT extension_id FROM jp_extensions WHERE element='com_webganteprima' AND type='component')").strip() == '0.1.1')
+    check('installed package version is %s' % new_ver, T.sql("SELECT JSON_UNQUOTE(JSON_EXTRACT(manifest_cache,'$.version')) FROM jp_extensions WHERE element='pkg_webganteprima'").strip() == new_ver)
 
     # expiry and revocation still work on the old links
     s, ok = Bk.login(os.environ['WGP_USER'], os.environ['WGP_PASS'])
@@ -111,7 +124,7 @@ def main():
 
     # window: old rows disabled; recover one (pasted URL) and one (bare token); copy again
     html = s.get(win % A).text
-    check('old links: Copy link disabled with the explanation', 'cannot be recovered' in html and html.count('data-wgp-reveal="1"') == 0)
+    check('links without a copy: Copy link disabled with the explanation (links with a copy: enabled)', 'cannot be recovered' in html and html.count('data-wgp-reveal="1"') == (1 if prev_has_enc else 0))
     tok = Bk.form_token(html)
     s.post(post, data={'task': 'link.recover', 'article_id': A, 'pasted': sent[2][1], tok: '1'})
     s.post(post, data={'task': 'link.recover', 'article_id': A, 'pasted': sent[5][2], tok: '1'})

@@ -73,6 +73,8 @@ return new class () implements InstallerScriptInterface {
 
     private function ensureKey(): void
     {
+        $old = umask(0077);
+
         try {
             $dir  = JPATH_ADMINISTRATOR . '/components/com_webganteprima';
             $file = $dir . '/key.php';
@@ -82,17 +84,31 @@ return new class () implements InstallerScriptInterface {
             }
 
             $code = "<?php\n\\defined('_JEXEC') or die;\n\nreturn '" . base64_encode(random_bytes(32)) . "';\n";
-            $tmp  = $file . '.' . bin2hex(random_bytes(4)) . '.tmp';
+            $tmp  = $file . '.' . bin2hex(random_bytes(6)) . '.tmp';
+            $h    = @fopen($tmp, 'xb');
 
-            if (@file_put_contents($tmp, $code, LOCK_EX) !== false) {
-                @chmod($tmp, 0600);
+            if ($h === false) {
+                return;
+            }
 
-                if (is_file($file) || !@rename($tmp, $file)) {
-                    @unlink($tmp);
+            fwrite($h, $code);
+            fclose($h);
+
+            // link() never replaces an existing file; without hard links the key is created exclusively.
+            if (!@link($tmp, $file) && !is_file($file)) {
+                $h = @fopen($file, 'xb');
+
+                if ($h !== false) {
+                    fwrite($h, $code);
+                    fclose($h);
                 }
             }
+
+            @unlink($tmp);
         } catch (\Throwable $e) {
             // Non-fatal: the key is created at the first link if it can be.
+        } finally {
+            umask($old);
         }
     }
 };
