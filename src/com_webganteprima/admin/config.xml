@@ -24,6 +24,73 @@
             filter="integer"
         />
     </fieldset>
+    <fieldset name="approval" label="COM_WEBGANTEPRIMA_CONFIG_APPROVAL">
+        <field
+            name="approval_enabled"
+            type="radio"
+            label="COM_WEBGANTEPRIMA_CONFIG_APPROVAL_ENABLED"
+            description="COM_WEBGANTEPRIMA_CONFIG_APPROVAL_ENABLED_DESC"
+            layout="joomla.form.field.radio.switcher"
+            default="0"
+            filter="integer"
+        >
+            <option value="0">JNO</option>
+            <option value="1">JYES</option>
+        </field>
+        <field
+            name="approval_text_approve"
+            type="text"
+            label="COM_WEBGANTEPRIMA_CONFIG_TEXT_APPROVE"
+            description="COM_WEBGANTEPRIMA_CONFIG_TEXT_DESC"
+            default="PLG_SYSTEM_WEBGANTEPRIMA_APPROVE"
+            filter="string"
+            showon="approval_enabled:1"
+        />
+        <field
+            name="approval_text_changes"
+            type="text"
+            label="COM_WEBGANTEPRIMA_CONFIG_TEXT_CHANGES"
+            description="COM_WEBGANTEPRIMA_CONFIG_TEXT_DESC"
+            default="PLG_SYSTEM_WEBGANTEPRIMA_CHANGES"
+            filter="string"
+            showon="approval_enabled:1"
+        />
+        <field
+            name="approval_extra_emails"
+            type="textarea"
+            label="COM_WEBGANTEPRIMA_CONFIG_APPROVAL_EMAILS"
+            description="COM_WEBGANTEPRIMA_CONFIG_APPROVAL_EMAILS_DESC"
+            rows="3"
+            filter="string"
+            showon="approval_enabled:1"
+        />
+        <field
+            name="approval_per_hour"
+            type="number"
+            label="COM_WEBGANTEPRIMA_CONFIG_APPROVAL_RATE"
+            description="COM_WEBGANTEPRIMA_CONFIG_APPROVAL_RATE_DESC"
+            default="5"
+            min="1"
+            max="60"
+            step="1"
+            filter="integer"
+            showon="approval_enabled:1"
+        />
+    </fieldset>
+    <fieldset name="list" label="COM_WEBGANTEPRIMA_CONFIG_LIST">
+        <field
+            name="list_icon_enabled"
+            type="radio"
+            label="COM_WEBGANTEPRIMA_CONFIG_LIST_ICON"
+            description="COM_WEBGANTEPRIMA_CONFIG_LIST_ICON_DESC"
+            layout="joomla.form.field.radio.switcher"
+            default="1"
+            filter="integer"
+        >
+            <option value="0">JNO</option>
+            <option value="1">JYES</option>
+        </field>
+    </fieldset>
     <fieldset name="permissions" label="JCONFIG_PERMISSIONS_LABEL" description="JCONFIG_PERMISSIONS_DESC">
         <field
             name="rules"

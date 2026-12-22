@@ -38,7 +38,10 @@ use Joomla\CMS\Toolbar\Button\SeparatorButton;
 use Joomla\Database\DatabaseAwareTrait;
 use Joomla\Event\Priority;
 use Joomla\Event\SubscriberInterface;
+use Joomla\CMS\Uri\Uri;
 use WebG\Component\Webganteprima\Administrator\Service\Access;
+use WebG\Component\Webganteprima\Administrator\Service\ApprovalMail;
+use WebG\Component\Webganteprima\Administrator\Service\ApprovalStore;
 use WebG\Component\Webganteprima\Administrator\Service\LinkStore;
 use WebG\Plugin\System\Webganteprima\Security\PreviewUser;
 
@@ -50,6 +53,14 @@ final class Webganteprima extends CMSPlugin implements SubscriberInterface
 
     /** Set only in the request that carries a valid token: [article row, link row]. */
     private ?array $grant = null;
+
+    /** The token of this request (only with a grant), the link row with the answer fields (only when answers are on), a notice for the banner. */
+    private string $token = '';
+    private ?object $answerLink = null;
+    private string $notice = '';
+
+    /** True on the article list of the backend when the icon column is on: the icons are added at the end of the page. */
+    private bool $listIcons = false;
 
     public static function getSubscribedEvents(): array
     {
@@ -92,13 +103,22 @@ final class Webganteprima extends CMSPlugin implements SubscriberInterface
             return;
         }
 
+        $method = $input->getMethod();
+
         if (
-            $input->getMethod() !== 'GET'
+            !\in_array($method, ['GET', 'POST'], true)
             || $input->getCmd('option') !== 'com_content'
             || $input->getCmd('view') !== 'article'
             || $input->getCmd('task', '') !== ''
             || $input->getCmd('format', 'html') !== 'html'
         ) {
+            return;
+        }
+
+        $answers = ApprovalStore::options();
+
+        // A POST means something only when the customer answers (and only if answers are on): otherwise the request is left alone.
+        if ($method === 'POST' && !$answers['enabled']) {
             return;
         }
 
@@ -119,6 +139,11 @@ final class Webganteprima extends CMSPlugin implements SubscriberInterface
         }
 
         $this->grant = [$article, $link];
+        $this->token = $token;
+
+        if ($answers['enabled']) {
+            $this->answerLink = (new ApprovalStore($db))->linkFor($articleId, $token);
+        }
 
         // Only the article model's "published only" filter is lifted, for this id, in this request.
         $app->loadIdentity(PreviewUser::forArticle($app->getIdentity(), $articleId));
@@ -134,7 +159,83 @@ final class Webganteprima extends CMSPlugin implements SubscriberInterface
         $app->setHeader('Referrer-Policy', 'no-referrer', true);
         $app->setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive', true);
 
+        if ($method === 'POST') {
+            $this->processAnswer($article, $answers);
+
+            return;
+        }
+
         $store->touch((int) $link->id);
+    }
+
+    /**
+     * The customer answers from the preview: "approve" or "ask for changes" (comment required). Everything is checked here, on the
+     * server: the token of the link (already valid at this point), the anti-CSRF value bound to that token, the action, the
+     * length and the text of the comment, the number of answers of this link in the last hour. Nothing typed reaches a mail header.
+     */
+    private function processAnswer(object $article, array $answers): void
+    {
+        $app  = $this->getApplication();
+        $post = $app->getInput()->post;
+        $link = $this->answerLink;
+
+        if ($link === null) {
+            return;
+        }
+
+        $do      = $post->get('wgp_do', '', 'raw');
+        $csrf    = $post->get('wgp_csrf', '', 'raw');
+        $comment = $post->get('wgp_comment', '', 'raw');
+
+        if (!\is_string($do) || !\is_string($csrf) || !\is_string($comment) || !\in_array($do, ['approve', 'changes'], true)) {
+            $this->notice = 'invalid';
+
+            return;
+        }
+
+        if (!ApprovalStore::csrfValid((string) $link->csrf_seed, $this->token, $csrf)) {
+            $this->notice = 'csrf';
+
+            return;
+        }
+
+        $comment = $do === 'changes' ? ApprovalStore::cleanComment($comment) : '';
+
+        if ($do === 'changes' && mb_strlen($comment) < 3) {
+            $this->notice = 'comment';
+
+            return;
+        }
+
+        $store = new ApprovalStore($this->getDatabase());
+
+        if ($store->recentCount((int) $link->id) >= $answers['per_hour']) {
+            $this->notice = 'rate';
+
+            return;
+        }
+
+        $status = $do === 'approve' ? ApprovalStore::APPROVED : ApprovalStore::CHANGES;
+        $store->record((int) $link->id, (int) $article->id, $status, $comment);
+
+        // The mail: never allowed to break the answer of the customer.
+        try {
+            $app->getLanguage()->load('com_webganteprima', JPATH_ADMINISTRATOR);
+
+            $mail = ApprovalMail::compose(
+                (string) $article->title,
+                $status,
+                $comment,
+                Uri::root() . 'administrator/index.php?option=com_content&task=article.edit&id=' . (int) $article->id,
+                HTMLHelper::_('date', 'now', Text::_('DATE_FORMAT_LC5'))
+            );
+            ApprovalMail::send(ApprovalMail::recipients($this->getDatabase(), (int) $link->created_by, $answers['extra']), $mail['subject'], $mail['body']);
+        } catch (\Throwable $e) {
+            // The answer is kept even if the mail cannot be sent.
+        }
+
+        // Post/Redirect/Get: a reload shows the page, it does not answer again.
+        $app->redirect(Uri::getInstance()->toString(), 303);
     }
 
     public function onBeforeCompileHead(BeforeCompileHeadEvent $event): void
@@ -151,6 +252,12 @@ final class Webganteprima extends CMSPlugin implements SubscriberInterface
 
     public function onAfterRender(AfterRenderEvent $event): void
     {
+        if ($this->listIcons) {
+            $this->injectListIcons();
+
+            return;
+        }
+
         if ($this->grant === null) {
             return;
         }
@@ -170,10 +277,136 @@ final class Webganteprima extends CMSPlugin implements SubscriberInterface
         $style = 'position:fixed;left:0;right:0;bottom:0;z-index:2147483000;margin:0;padding:6px 12px;'
             . 'background:rgba(32,32,32,.92);color:#fff;font:13px/1.4 system-ui,-apple-system,sans-serif;text-align:center;';
         $html  = '<div id="wgp-banner" role="status" style="' . $style . '">'
-            . htmlspecialchars($text, ENT_QUOTES, 'UTF-8') . '</div>';
+            . htmlspecialchars($text, ENT_QUOTES, 'UTF-8') . $this->answerHtml() . '</div>';
 
         $app->setBody(substr($body, 0, $pos) . $html . substr($body, $pos));
         $this->cleanBody();
+    }
+
+    /**
+     * One small icon (no text) after the title of each article of the list that is not visible to the public and that the user
+     * may edit. The colour tells the state: no link / active link / approved / changes asked. Two queries for the whole page,
+     * never one per row; no core file is touched.
+     */
+    private function injectListIcons(): void
+    {
+        $app  = $this->getApplication();
+        $body = $app->getBody();
+        $user = $app->getIdentity();
+
+        if (!preg_match_all('#<a\b[^>]*\bhref="[^"]*task=article\.edit(?:&amp;|&)id=(\d+)[^"]*"[^>]*>.*?</a>#s', $body, $found, PREG_OFFSET_CAPTURE | PREG_SET_ORDER)) {
+            return;
+        }
+
+        $ids = [];
+
+        foreach ($found as $m) {
+            $ids[(int) $m[1][0]] = true;
+        }
+
+        $ids = array_keys($ids);
+        $db  = $this->getDatabase();
+
+        $query = $db->createQuery()
+            ->select($db->quoteName(['id', 'created_by', 'state', 'publish_up', 'publish_down']))
+            ->from($db->quoteName('#__content'))
+            ->whereIn($db->quoteName('id'), $ids);
+        $rows = [];
+
+        foreach ($db->setQuery($query)->loadObjectList() ?: [] as $row) {
+            $rows[(int) $row->id] = $row;
+        }
+
+        $summary = (new ApprovalStore($db))->summaryFor($ids);
+        $e       = static fn (string $t): string => htmlspecialchars($t, ENT_QUOTES, 'UTF-8');
+        $done    = [];
+
+        // From the end of the page to the start, so the offsets of the earlier anchors do not move.
+        foreach (array_reverse($found) as $m) {
+            $id = (int) $m[1][0];
+
+            if (isset($done[$id]) || !isset($rows[$id])) {
+                continue;
+            }
+
+            $row   = $rows[$id];
+            $asset = 'com_content.article.' . $id;
+            $can   = $user->authorise('core.edit', $asset) || ($user->authorise('core.edit.own', $asset) && (int) $row->created_by === (int) $user->id);
+
+            if (!$can || !Access::canPreview($row)) {
+                continue;
+            }
+
+            $sum = $summary[$id] ?? ['active' => 0, 'approved' => 0, 'changes' => 0];
+
+            if ($sum['changes'] > 0) {
+                [$state, $color] = ['CHANGES', '#fd7e14'];
+            } elseif ($sum['approved'] > 0) {
+                [$state, $color] = ['APPROVED', '#198754'];
+            } elseif ($sum['active'] > 0) {
+                [$state, $color] = ['ACTIVE', '#0d6efd'];
+            } else {
+                [$state, $color] = ['NONE', '#6c757d'];
+            }
+
+            $label  = Text::_('PLG_SYSTEM_WEBGANTEPRIMA_LIST_' . $state);
+            $src    = Route::_('index.php?option=com_webganteprima&view=link&tmpl=component&article_id=' . $id, false);
+            $config = json_encode(['popupType' => 'iframe', 'src' => $src, 'width' => '900px', 'height' => '650px', 'textHeader' => Text::_('PLG_SYSTEM_WEBGANTEPRIMA_BUTTON')], JSON_UNESCAPED_SLASHES);
+            $icon   = ' <a class="wgp-list-icon" href="' . $e($src) . '" data-joomla-dialog=\'' . $e($config) . '\''
+                . ' title="' . $e($label) . '" aria-label="' . $e($label) . '" style="text-decoration:none;color:' . $color . '">'
+                . '<span class="icon-link" aria-hidden="true"></span></a>';
+
+            $end  = $m[0][1] + \strlen($m[0][0]);
+            $body = substr($body, 0, $end) . $icon . substr($body, $end);
+            $done[$id] = true;
+        }
+
+        $app->setBody($body);
+    }
+
+    /** The answer part of the banner: the last answer, a notice, and the two forms. Empty when answers are off. */
+    private function answerHtml(): string
+    {
+        $link = $this->answerLink;
+
+        if ($link === null) {
+            return '';
+        }
+
+        $e   = static fn (string $t): string => htmlspecialchars($t, ENT_QUOTES, 'UTF-8');
+        $btn = 'cursor:pointer;border:0;border-radius:3px;padding:4px 12px;margin:0 4px;font:inherit;color:#fff;';
+        $csrf = ApprovalStore::csrf((string) $link->csrf_seed, $this->token);
+        $out  = ' <span style="margin-left:12px">';
+
+        $current = (string) $link->approval_status;
+
+        if (\in_array($current, [ApprovalStore::APPROVED, ApprovalStore::CHANGES], true) && $link->approval_at) {
+            $when = HTMLHelper::_('date', $link->approval_at, Text::_('DATE_FORMAT_LC5'));
+            $out .= $e(Text::sprintf($current === ApprovalStore::APPROVED ? 'PLG_SYSTEM_WEBGANTEPRIMA_ANSWERED_APPROVED' : 'PLG_SYSTEM_WEBGANTEPRIMA_ANSWERED_CHANGES', $when)) . ' ';
+        }
+
+        if ($this->notice !== '') {
+            $key = ['csrf' => 'EXPIRED', 'comment' => 'COMMENT_NEEDED', 'rate' => 'TOO_MANY', 'invalid' => 'EXPIRED'][$this->notice] ?? 'EXPIRED';
+            $out .= '<strong>' . $e(Text::_('PLG_SYSTEM_WEBGANTEPRIMA_NOTICE_' . $key)) . '</strong> ';
+        }
+
+        $out .= '</span>';
+
+        // Approve
+        $out .= '<form method="post" style="display:inline-block;margin:0">'
+            . '<input type="hidden" name="wgp_do" value="approve"><input type="hidden" name="wgp_csrf" value="' . $e($csrf) . '">'
+            . '<button type="submit" style="' . $btn . 'background:#2e7d32">' . $e(Text::_(ApprovalStore::options()['text_approve'])) . '</button></form>';
+
+        // Ask for changes: a comment is required
+        $out .= '<details style="display:inline-block;position:relative;margin:0 4px"' . ($this->notice === 'comment' ? ' open' : '') . '><summary style="' . $btn . 'background:#b26a00;display:inline-block;list-style:none">'
+            . $e(Text::_(ApprovalStore::options()['text_changes'])) . '</summary>'
+            . '<form method="post" style="position:absolute;right:0;bottom:calc(100% + 8px);width:min(420px,90vw);background:#222;padding:10px;border-radius:4px;text-align:left">'
+            . '<input type="hidden" name="wgp_do" value="changes"><input type="hidden" name="wgp_csrf" value="' . $e($csrf) . '">'
+            . '<label style="display:block;margin-bottom:4px">' . $e(Text::_('PLG_SYSTEM_WEBGANTEPRIMA_COMMENT_LABEL')) . '</label>'
+            . '<textarea name="wgp_comment" required minlength="3" maxlength="' . ApprovalStore::COMMENT_MAX . '" rows="5" style="width:100%;box-sizing:border-box;font:inherit;color:#000"></textarea>'
+            . '<button type="submit" style="' . $btn . 'background:#b26a00;margin:6px 0 0 0">' . $e(Text::_('PLG_SYSTEM_WEBGANTEPRIMA_CHANGES_SEND')) . '</button></form></details>';
+
+        return $out;
     }
 
     /**
@@ -303,11 +536,21 @@ final class Webganteprima extends CMSPlugin implements SubscriberInterface
     {
         $app = $this->getApplication();
 
-        if (
-            !$app->isClient('administrator')
-            || $event->getArgument('extension') !== 'com_content.article'
-            || !$this->componentReady()
-        ) {
+        if (!$app->isClient('administrator') || !$this->componentReady()) {
+            return;
+        }
+
+        // Article list: a small icon next to the title of the articles that are not visible (added in onAfterRender).
+        if ($event->getArgument('extension') === 'com_content.articles') {
+            if ((int) ComponentHelper::getParams('com_webganteprima')->get('list_icon_enabled', 1) === 1 && $app->getInput()->getCmd('tmpl') !== 'component') {
+                $this->listIcons = true;
+                $app->getDocument()->getWebAssetManager()->useScript('joomla.dialog-autocreate');
+            }
+
+            return;
+        }
+
+        if ($event->getArgument('extension') !== 'com_content.article') {
             return;
         }
 

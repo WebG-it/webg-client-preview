@@ -17,6 +17,7 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\View\HtmlView as BaseHtmlView;
 use Joomla\Database\DatabaseInterface;
 use WebG\Component\Webganteprima\Administrator\Service\Access;
+use WebG\Component\Webganteprima\Administrator\Service\ApprovalStore;
 use WebG\Component\Webganteprima\Administrator\Service\LinkStore;
 use WebG\Component\Webganteprima\Administrator\Service\TokenVault;
 
@@ -32,6 +33,8 @@ class HtmlView extends BaseHtmlView
     public bool $categoryPublished = true;
     public ?array $newLink = null;
     public bool $keyAvailable = false;
+    public bool $approvalEnabled = false;
+    public array $history = [];
 
     public function display($tpl = null): void
     {
@@ -54,9 +57,18 @@ class HtmlView extends BaseHtmlView
 
         $this->keyAvailable = TokenVault::available();
 
+        $answers               = new ApprovalStore($db);
+        $this->approvalEnabled = ApprovalStore::options()['enabled'];
+        $this->history         = $answers->history(array_map(static fn ($l) => (int) $l->id, $this->links));
+
         $key           = 'com_webganteprima.newlink.' . $articleId;
         $this->newLink = $app->getUserState($key) ?: null;
         $app->setUserState($key, null);
+
+        // The words of the copy buttons for media/com_webganteprima/js/copy.js (Joomla.Text._)
+        Text::script('COM_WEBGANTEPRIMA_COPIED');
+        Text::script('COM_WEBGANTEPRIMA_COPY_MANUAL');
+        Text::script('COM_WEBGANTEPRIMA_COPY_AGAIN_ERROR');
 
         // media/com_webganteprima/js/copy.js, registered in media/com_webganteprima/joomla.asset.json
         $this->getDocument()->getWebAssetManager()->useScript('com_webganteprima.copy');

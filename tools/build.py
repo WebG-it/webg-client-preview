@@ -65,6 +65,12 @@ def main():
     if wrong:
         sys.exit("version/date mismatch (package %s %s): %s" % (version, date, wrong))
 
+    # language gate: same keys in en-GB and it-IT, every key used exists, no visible text written by hand
+    import subprocess
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "lang_check.py"), "--quiet"], capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit("language check failed:\n" + r.stdout + r.stderr)
+
     packages = os.path.join(pkg_dir, "packages")
     os.makedirs(packages, exist_ok=True)
     for child in CHILDREN:

@@ -47,9 +47,12 @@
         return ok;
     };
 
+    // The words come from the language files: Text::script() in the view, Joomla.Text._() here.
+    const word = (key) => (window.Joomla && Joomla.Text && Joomla.Text._ ? Joomla.Text._(key) : '');
+
     const say = (button, key) => {
         const original = button.getAttribute('data-wgp-label') || button.textContent;
-        const text = button.getAttribute(key);
+        const text = word(key);
 
         button.setAttribute('data-wgp-label', original);
 
@@ -85,7 +88,7 @@
             const url = data && typeof data.url === 'string' ? data.url : '';
 
             if (!url) {
-                finish('data-wgp-err');
+                finish('COM_WEBGANTEPRIMA_COPY_AGAIN_ERROR');
 
                 return;
             }
@@ -100,17 +103,17 @@
                     field.select();
                 }
 
-                finish('data-wgp-fail');
+                finish('COM_WEBGANTEPRIMA_COPY_MANUAL');
             };
 
             if (copySync(url)) {
-                finish('data-wgp-done');
+                finish('COM_WEBGANTEPRIMA_COPIED');
             } else if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-                navigator.clipboard.writeText(url).then(() => finish('data-wgp-done'), manual);
+                navigator.clipboard.writeText(url).then(() => finish('COM_WEBGANTEPRIMA_COPIED'), manual);
             } else {
                 manual();
             }
-        }).catch(() => finish('data-wgp-err'));
+        }).catch(() => finish('COM_WEBGANTEPRIMA_COPY_AGAIN_ERROR'));
     };
 
     document.addEventListener('click', (event) => {
@@ -139,11 +142,11 @@
         }
 
         const text = field.value;
-        const success = () => say(button, 'data-wgp-done');
+        const success = () => say(button, 'COM_WEBGANTEPRIMA_COPIED');
         const failure = () => {
             field.focus();
             field.select();
-            say(button, 'data-wgp-fail');
+            say(button, 'COM_WEBGANTEPRIMA_COPY_MANUAL');
         };
 
         if (copySync(text)) {

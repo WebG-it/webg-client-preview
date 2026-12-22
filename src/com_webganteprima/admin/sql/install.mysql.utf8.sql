@@ -9,8 +9,24 @@ CREATE TABLE IF NOT EXISTS `#__webganteprima_links` (
   `expires` datetime NOT NULL,
   `last_used` datetime DEFAULT NULL,
   `uses` int unsigned NOT NULL DEFAULT 0,
+  `csrf_seed` char(32) NOT NULL DEFAULT '',
+  `approval_status` varchar(12) NOT NULL DEFAULT 'pending',
+  `approval_comment` text DEFAULT NULL,
+  `approval_at` datetime DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `idx_token_hash` (`token_hash`),
   KEY `idx_article` (`article_id`),
   KEY `idx_expires` (`expires`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 DEFAULT COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `#__webganteprima_responses` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `link_id` int unsigned NOT NULL,
+  `article_id` int unsigned NOT NULL,
+  `status` varchar(12) NOT NULL,
+  `comment` text DEFAULT NULL,
+  `created` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_link_created` (`link_id`, `created`),
+  KEY `idx_article` (`article_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 DEFAULT COLLATE=utf8mb4_unicode_ci;

@@ -1,4 +1,4 @@
-# WebG Anteprima clienti
+# WebG Client Preview
 
 Joomla 6 package: share an article that is **not published yet** with a customer through a private link with an
 expiry date, no login. The page is the real article in the real template of the site.
@@ -10,7 +10,9 @@ expiry date, no login. The page is the real article in the real template of the 
   note, the link to copy, the list of active links with expiry and last opening, revoke.
 - **Customer side**: opening the link shows that article only (no other content, no login, no session, no permission
   elsewhere), `noindex`, no cache of any kind, `Referrer-Policy: no-referrer`, a small banner "Anteprima, non pubblicato".
-- **Security**: see [docs/SICUREZZA.md](docs/SICUREZZA.md).
+- **Customer approval (optional, off by default)**: Approve / Ask for changes (comment required) on the preview page; the last answer with date and comment is kept on the link, every answer in a history, and the creator of the link (plus extra addresses) gets an email.
+- **Icon in the article list (optional, on by default)**: a small clickable icon next to articles that are not visible; its colour tells no link / active / approved / changes asked; opens the same window.
+- **Security**: see [docs/SICUREZZA.md](docs/SICUREZZA.md). Product page texts: [docs/listing](docs/listing).
 
 ## What is in the package
 
@@ -36,6 +38,9 @@ python3 tools/tests/t_acl.py          # user without edit rights
 python3 tools/tests/t_cache.py        # page cache + conservative/progressive cache
 python3 tools/tests/t_reveal.py       # Copy link again, recover a link already sent, missing key
 python3 tools/tests/t_copy.py         # the copy buttons in a real Chromium (Playwright)
+python3 tools/tests/t_approval.py     # customer answers: valid, wrong token, CSRF, rate limit, XSS, mail (captured), option off
+python3 tools/tests/t_icon.py         # the icon in the article list: states, permissions, one query, Chromium
+python3 tools/lang_check.py           # en-GB and it-IT with the same keys, every key used, no text written by hand
 python3 tools/tests/t_upgrade.py      # upgrade from the tag v0.1.0 with links already sent
 python3 tools/tests/t_stress.py 30    # concurrent preview requests while the lazy purge runs
 python3 tools/jed_check.py            # official JED Checker rules -> docs/jed-<version>-J6.md

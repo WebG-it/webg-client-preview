@@ -1,4 +1,4 @@
-# Sicurezza di WebG Anteprima clienti (0.1.4)
+# Sicurezza di WebG Client Preview (0.2.0)
 
 Documento per la revisione di sicurezza. Il codice e' piccolo: `src/com_webganteprima/admin/src/Service/` (token,
 accesso), `src/plg_system_webganteprima/src/` (servire l'anteprima), `Controller/LinkController.php` (creare e revocare).
@@ -89,6 +89,19 @@ pagina stessa); banner con testo da file di lingua e data formattata, escapato.
 Il pulsante "Copia" non faceva niente: lo script non veniva caricato, perche' l'asset puntava a `com_webganteprima/js/copy.js` mentre
 Joomla aggiunge da solo la cartella `js/` (l'URI giusto e' `com_webganteprima/copy.js`) e, per un asset non risolto, non scrive niente
 e non da errore. Ora lo prova un browser vero (`t_copy.py`, Chromium) aprendo la finestra dalla barra dell'articolo.
+
+## Risposta del cliente (0.2.0, facoltativa, spenta di default)
+Il modulo "Approvo / Chiedi modifiche" e' pubblico, quindi ogni controllo e' sul server:
+- vale solo per un link valido e attivo per quell'articolo (la stessa ricerca dell'anteprima: hash, articolo, scadenza) e solo per un articolo non visibile; con un link non valido la richiesta non viene toccata e il core risponde come sempre (404 identico, niente oracoli);
+- solo POST; la pagina non va in cache; senza l'opzione accesa ogni POST e' ignorato;
+- valore anti-CSRF senza sessione: HMAC-SHA256 del codice del link con un seme casuale per link (colonna `csrf_seed`) e l'ora corrente (valgono l'ora in corso e la precedente); un valore preso da un altro link o da un altro codice non vale;
+- azione ammessa solo `approve` o `changes`; commento di solo testo (tag tolti, caratteri di controllo tolti, al massimo 1500 caratteri), obbligatorio (almeno 3 caratteri) per le modifiche; il testo e' escapato in ogni uscita (finestra, panoramica, mail in testo semplice);
+- nessun dato del cliente entra nelle intestazioni della mail: l'oggetto ha solo il titolo dell'articolo, senza a capo e senza tag; gli indirizzi si validano e non possono contenere a capo (provato con una mail vera catturata: nessun Bcc, un solo Subject);
+- limite di risposte per link all'ora (5 di default, si cambia nelle opzioni); vale l'ultima risposta, tutte restano nello storico (tabella `#__webganteprima_responses`), che sparisce con il link; l'invio della mail non puo' mai bloccare la risposta;
+- le etichette dei pulsanti vengono dalle opzioni (una costante di lingua o un testo libero, escapato).
+
+## Icona nell'elenco articoli (0.2.0)
+Nessun file del core viene toccato: il plugin di sistema legge la pagina gia' costruita dell'elenco, trova i titoli degli articoli e aggiunge l'icona agli articoli non visibili (`Access::canPreview`) per cui l'utente ha `core.edit` o `core.edit.own` (stesso controllo del pulsante). Una query per gli articoli e una (provata nel log di MariaDB) per lo stato dei link di tutta la pagina. Il dialogo e' il `joomla-dialog` del core.
 
 ## 4SEO (verifica in sola lettura su cardiolab, 22-12-2026)
 Nessuna delle 25 tabelle `*_forseo_*` contiene un indirizzo con `wgp=` (pagine, collegamenti, errori, referrer, prestazioni, esclusioni). La

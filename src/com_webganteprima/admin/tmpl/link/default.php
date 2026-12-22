@@ -45,9 +45,7 @@ $csrf      = \Joomla\CMS\Session\Session::getFormToken();
                     <div class="input-group mb-2">
                         <input type="text" id="wgp-new-link" class="form-control" readonly
                                value="<?php echo htmlspecialchars((string) $this->newLink['url'], ENT_QUOTES, 'UTF-8'); ?>">
-                        <button type="button" class="btn btn-success" data-wgp-copy="wgp-new-link"
-                                data-wgp-done="<?php echo htmlspecialchars(Text::_('COM_WEBGANTEPRIMA_COPIED'), ENT_QUOTES, 'UTF-8'); ?>"
-                                data-wgp-fail="<?php echo htmlspecialchars(Text::_('COM_WEBGANTEPRIMA_COPY_MANUAL'), ENT_QUOTES, 'UTF-8'); ?>">
+                        <button type="button" class="btn btn-success" data-wgp-copy="wgp-new-link">
                             <?php echo Text::_('COM_WEBGANTEPRIMA_COPY'); ?>
                         </button>
                     </div>
@@ -107,6 +105,7 @@ $csrf      = \Joomla\CMS\Session\Session::getFormToken();
                         <th><?php echo Text::_('COM_WEBGANTEPRIMA_COL_CREATED'); ?></th>
                         <th><?php echo Text::_('COM_WEBGANTEPRIMA_COL_EXPIRES'); ?></th>
                         <th><?php echo Text::_('COM_WEBGANTEPRIMA_COL_LAST_USED'); ?></th>
+                        <th><?php echo Text::_('COM_WEBGANTEPRIMA_COL_ANSWER'); ?></th>
                         <th></th>
                         <th></th>
                     </tr>
@@ -124,6 +123,35 @@ $csrf      = \Joomla\CMS\Session\Session::getFormToken();
                                 <?php echo Text::_('COM_WEBGANTEPRIMA_NEVER'); ?>
                             <?php endif; ?>
                         </td>
+                        <td>
+                            <?php
+                            $st = (string) $link->approval_status;
+                            $badge = ['approved' => 'bg-success', 'changes' => 'bg-warning text-dark'][$st] ?? 'bg-secondary';
+                            $hist = $this->history[(int) $link->id] ?? [];
+                            if ($st === 'approved' || $st === 'changes') : ?>
+                                <span class="badge <?php echo $badge; ?>"><?php echo Text::_($st === 'approved' ? 'COM_WEBGANTEPRIMA_STATUS_APPROVED' : 'COM_WEBGANTEPRIMA_STATUS_CHANGES'); ?></span>
+                                <div class="small text-muted"><?php echo HTMLHelper::_('date', $link->approval_at, $fmt); ?></div>
+                                <?php if ((string) $link->approval_comment !== '') : ?>
+                                    <div class="small" style="white-space:pre-wrap"><?php echo htmlspecialchars((string) $link->approval_comment, ENT_QUOTES, 'UTF-8'); ?></div>
+                                <?php endif; ?>
+                            <?php elseif ($this->approvalEnabled) : ?>
+                                <span class="badge bg-secondary"><?php echo Text::_('COM_WEBGANTEPRIMA_STATUS_PENDING'); ?></span>
+                            <?php endif; ?>
+                            <?php if (count($hist) > 1) : ?>
+                                <details class="small mt-1">
+                                    <summary><?php echo Text::_('COM_WEBGANTEPRIMA_ANSWER_HISTORY'); ?> (<?php echo count($hist); ?>)</summary>
+                                    <?php foreach ($hist as $h) : ?>
+                                        <div class="border-top pt-1 mt-1">
+                                            <strong><?php echo Text::_($h->status === 'approved' ? 'COM_WEBGANTEPRIMA_STATUS_APPROVED' : 'COM_WEBGANTEPRIMA_STATUS_CHANGES'); ?></strong>
+                                            <span class="text-muted"><?php echo HTMLHelper::_('date', $h->created, $fmt); ?></span>
+                                            <?php if ((string) $h->comment !== '') : ?>
+                                                <div style="white-space:pre-wrap"><?php echo htmlspecialchars((string) $h->comment, ENT_QUOTES, 'UTF-8'); ?></div>
+                                            <?php endif; ?>
+                                        </div>
+                                    <?php endforeach; ?>
+                                </details>
+                            <?php endif; ?>
+                        </td>
                         <td class="text-end">
                             <?php if ((!empty($link->copyable)) && $this->keyAvailable) : ?>
                                 <button type="button" class="btn btn-sm btn-outline-primary"
@@ -131,10 +159,7 @@ $csrf      = \Joomla\CMS\Session\Session::getFormToken();
                                         data-wgp-action="<?php echo htmlspecialchars($revealUrl, ENT_QUOTES, 'UTF-8'); ?>"
                                         data-wgp-article="<?php echo (int) $article->id; ?>"
                                         data-wgp-link="<?php echo (int) $link->id; ?>"
-                                        data-wgp-csrf="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>"
-                                        data-wgp-done="<?php echo htmlspecialchars(Text::_('COM_WEBGANTEPRIMA_COPIED'), ENT_QUOTES, 'UTF-8'); ?>"
-                                        data-wgp-fail="<?php echo htmlspecialchars(Text::_('COM_WEBGANTEPRIMA_COPY_MANUAL'), ENT_QUOTES, 'UTF-8'); ?>"
-                                        data-wgp-err="<?php echo htmlspecialchars(Text::_('COM_WEBGANTEPRIMA_COPY_AGAIN_ERROR'), ENT_QUOTES, 'UTF-8'); ?>">
+                                        data-wgp-csrf="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>">
                                     <?php echo Text::_('COM_WEBGANTEPRIMA_COPY_AGAIN'); ?>
                                 </button>
                             <?php else : ?>

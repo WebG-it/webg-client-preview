@@ -85,6 +85,14 @@ def main():
     t_hash_only = T.new_token(); T.seed(A, t_hash_only, days=20)
     sent.append((A, T.url(A, t_hash_only), t_hash_only))
     check('six links created by the previous release', all(u for _, u, _ in sent) and len(sent) == 6)
+    recover_before = os.environ.get('WGP_RECOVER_BEFORE') == '1'
+    if recover_before:
+        # in the previous release (0.1.1 or later): recover every link already sent, as Marco did on the real site
+        for art, u, tk in sent:
+            tk_csrf = Bk.form_token(s.get(win % art).text)
+            s.post(post, data={'task': 'link.recover', 'article_id': art, 'pasted': u, tk_csrf: '1'})
+        got = T.sql("SELECT COUNT(*) FROM jp_webganteprima_links WHERE token_enc IS NOT NULL AND %s" % T.SC).strip()
+        check('all six links recovered in the previous release (a copy each)', got == '6', got)
     snap = lambda: T.sql("SELECT id, article_id, token_hash, expires, label FROM jp_webganteprima_links WHERE %s ORDER BY id" % T.SC)
     before = snap()
 
@@ -106,7 +114,7 @@ def main():
     after = snap()
     check('no row deleted, hash, expiry and article id of every link unchanged', before == after and len(after.splitlines()) == 6)
     n_enc = T.sql("SELECT COUNT(*) FROM jp_webganteprima_links WHERE token_enc IS NOT NULL AND %s" % T.SC).strip()
-    check('copies: none for 0.1.0 links, kept for 0.1.1 links (5 of 6, the sixth is hash-only)', n_enc == ('5' if prev_has_enc else '0'), n_enc)
+    check('copies: none for 0.1.0 links, kept for 0.1.1 links (5 of 6, the sixth is hash-only)', n_enc == ('6' if recover_before else '5' if prev_has_enc else '0'), n_enc)
     check('after the upgrade the SAME urls open the preview (200, banner, noindex, no-referrer), all six', all(opens(a, u) for a, u, _ in sent))
     if prev_has_col:
         key_after = hashlib.sha256(sh('sudo', 'docker', 'exec', C, 'cat', KEY).encode()).hexdigest()
@@ -116,7 +124,8 @@ def main():
     mode = sh('sudo', 'docker', 'exec', C, 'stat', '-c', '%a %U', KEY).strip()
     check('key file mode 600, owned by the web user', mode.startswith('600') and 'www-data' in mode, mode)
     new_ver = re.search(r'pkg_webganteprima-([0-9.]+)\.zip', new_zip).group(1)
-    check('schema version is the latest update file (0.1.1)', T.sql("SELECT version_id FROM jp_schemas WHERE extension_id=(SELECT extension_id FROM jp_extensions WHERE element='com_webganteprima' AND type='component')").strip() == '0.1.1')
+    newest_sql = sorted((os.path.basename(f)[:-4] for f in glob.glob(os.path.join(here, 'src', 'com_webganteprima', 'admin', 'sql', 'updates', 'mysql', '*.sql'))), key=lambda v: [int(x) for x in v.split('.')])[-1]
+    check('schema version is the latest update file (%s)' % newest_sql, T.sql("SELECT version_id FROM jp_schemas WHERE extension_id=(SELECT extension_id FROM jp_extensions WHERE element='com_webganteprima' AND type='component')").strip() == newest_sql)
     check('installed package version is %s' % new_ver, T.sql("SELECT JSON_UNQUOTE(JSON_EXTRACT(manifest_cache,'$.version')) FROM jp_extensions WHERE element='pkg_webganteprima'").strip() == new_ver)
 
     # expiry and revocation still work on the old links
@@ -132,12 +141,13 @@ def main():
 
     # window: old rows disabled; recover one (pasted URL) and one (bare token); copy again
     html = s.get(win % A).text
-    check('links without a copy: Copy link disabled with the explanation (links with a copy: enabled)', 'cannot be recovered' in html and html.count('data-wgp-reveal="1"') == (1 if prev_has_enc else 0))
+    check('links without a copy: Copy link disabled with the explanation (links with a copy: enabled)', (recover_before or 'cannot be recovered' in html) and html.count('data-wgp-reveal="1"') == int(T.sql("SELECT COUNT(*) FROM jp_webganteprima_links WHERE article_id=%d AND token_enc IS NOT NULL AND expires > UTC_TIMESTAMP()" % A).strip()))
     tok = Bk.form_token(html)
     s.post(post, data={'task': 'link.recover', 'article_id': A, 'pasted': sent[2][1], tok: '1'})
     s.post(post, data={'task': 'link.recover', 'article_id': A, 'pasted': sent[5][2], tok: '1'})
     html = s.get(win % A).text
-    check('after recovery two Copy link buttons are enabled', html.count('data-wgp-reveal="1"') == 2)
+    enabled_a = int(T.sql("SELECT COUNT(*) FROM jp_webganteprima_links WHERE article_id=%d AND token_enc IS NOT NULL AND expires > UTC_TIMESTAMP()" % A).strip())
+    check('after recovery the Copy link buttons are enabled for every active link with a copy', html.count('data-wgp-reveal="1"') == enabled_a and enabled_a >= 2, str(enabled_a))
     rid = ids[2]
     rv = s.post(post, data={'task': 'link.reveal', 'article_id': A, 'link_id': rid, tok: '1'}, allow_redirects=False)
     check('a recovered link is copied again: the very URL that was sent', rv.status_code == 200 and rv.json().get('url').split('wgp=')[1] == sent[2][2], 'status %s' % rv.status_code)
@@ -145,7 +155,7 @@ def main():
     # new link after the upgrade: enabled from the start
     tok = Bk.form_token(html)
     s.post(post, data={'task': 'link.generate', 'article_id': A, 'days': 9, 'label': 'wgptest-new', tok: '1'}, allow_redirects=True)
-    check('a link created after the upgrade is copyable at once', s.get(win % A).text.count('data-wgp-reveal="1"') == 3)
+    check('a link created after the upgrade is copyable at once', s.get(win % A).text.count('data-wgp-reveal="1"') == enabled_a + 1)
     # key survives reinstall
     k1 = hashlib.sha256(sh('sudo', 'docker', 'exec', C, 'cat', KEY).encode()).hexdigest()
     install(new_zip)

@@ -68,21 +68,23 @@ final class LinkStore
         $token   = self::generateToken();
         $hash    = self::hash($token);
         $enc     = TokenVault::encrypt($articleId, $token);
+        $seed    = bin2hex(random_bytes(16));
         $created = Factory::getDate()->toSql();
         $expires = Factory::getDate('+' . max(1, $days) . ' days')->toSql();
         $label   = mb_substr(trim($label), 0, 190);
 
         $query = $this->db->createQuery()
             ->insert($this->db->quoteName('#__webganteprima_links'))
-            ->columns($this->db->quoteName(['article_id', 'token_hash', 'token_enc', 'label', 'created', 'created_by', 'expires']))
-            ->values(':article, :hash, :enc, :label, :created, :user, :expires')
+            ->columns($this->db->quoteName(['article_id', 'token_hash', 'token_enc', 'label', 'created', 'created_by', 'expires', 'csrf_seed']))
+            ->values(':article, :hash, :enc, :label, :created, :user, :expires, :seed')
             ->bind(':article', $articleId, ParameterType::INTEGER)
             ->bind(':hash', $hash)
             ->bind(':enc', $enc, ParameterType::STRING)
             ->bind(':label', $label)
             ->bind(':created', $created)
             ->bind(':user', $userId, ParameterType::INTEGER)
-            ->bind(':expires', $expires);
+            ->bind(':expires', $expires)
+            ->bind(':seed', $seed);
         $this->db->setQuery($query)->execute();
 
         return $token;
@@ -195,7 +197,7 @@ final class LinkStore
     {
         $now   = Factory::getDate()->toSql();
         $query = $this->db->createQuery()
-            ->select($this->db->quoteName(['id', 'label', 'created', 'created_by', 'expires', 'last_used', 'uses']))
+            ->select($this->db->quoteName(['id', 'label', 'created', 'created_by', 'expires', 'last_used', 'uses', 'approval_status', 'approval_comment', 'approval_at']))
             ->select('(' . $this->db->quoteName('token_enc') . ' IS NOT NULL) AS ' . $this->db->quoteName('copyable'))
             ->from($this->db->quoteName('#__webganteprima_links'))
             ->where($this->db->quoteName('article_id') . ' = :article')
@@ -242,6 +244,9 @@ final class LinkStore
                     $this->db->quoteName('l.expires'),
                     $this->db->quoteName('l.last_used'),
                     $this->db->quoteName('l.uses'),
+                    $this->db->quoteName('l.approval_status'),
+                    $this->db->quoteName('l.approval_at'),
+                    $this->db->quoteName('l.approval_comment'),
                     $this->db->quoteName('c.title', 'article_title'),
                     $this->db->quoteName('u.name', 'creator'),
                 ]
@@ -280,8 +285,10 @@ final class LinkStore
             ->bind(':id', $linkId, ParameterType::INTEGER)
             ->bind(':article', $articleId, ParameterType::INTEGER);
         $this->db->setQuery($query)->execute();
+        $done = $this->db->getAffectedRows() > 0;
+        $this->cleanupResponses();
 
-        return $this->db->getAffectedRows() > 0;
+        return $done;
     }
 
     public function revokeAllForArticle(int $articleId): void
@@ -291,6 +298,16 @@ final class LinkStore
             ->where($this->db->quoteName('article_id') . ' = :article')
             ->bind(':article', $articleId, ParameterType::INTEGER);
         $this->db->setQuery($query)->execute();
+        $this->cleanupResponses();
+    }
+
+    /** The answers of customers belong to a link: when the link goes (revoked, expired, article deleted) they go with it. */
+    public function cleanupResponses(): void
+    {
+        $this->db->setQuery(
+            'DELETE FROM ' . $this->db->quoteName('#__webganteprima_responses')
+            . ' WHERE ' . $this->db->quoteName('link_id') . ' NOT IN (SELECT ' . $this->db->quoteName('id') . ' FROM ' . $this->db->quoteName('#__webganteprima_links') . ')'
+        )->execute();
     }
 
     /** Delete the expired links. Returns how many. */
@@ -302,7 +319,12 @@ final class LinkStore
             ->where($this->db->quoteName('expires') . ' <= :now')
             ->bind(':now', $now);
         $this->db->setQuery($query)->execute();
+        $count = $this->db->getAffectedRows();
 
-        return $this->db->getAffectedRows();
+        if ($count > 0) {
+            $this->cleanupResponses();
+        }
+
+        return $count;
     }
 }

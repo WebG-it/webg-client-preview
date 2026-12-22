@@ -30,6 +30,7 @@ $fmt    = Text::_('DATE_FORMAT_LC5');
                     <th><?php echo Text::_('COM_WEBGANTEPRIMA_COL_CREATED_BY'); ?></th>
                     <th><?php echo Text::_('COM_WEBGANTEPRIMA_COL_EXPIRES'); ?></th>
                     <th><?php echo Text::_('COM_WEBGANTEPRIMA_COL_LAST_USED'); ?></th>
+                    <th><?php echo Text::_('COM_WEBGANTEPRIMA_COL_ANSWER'); ?></th>
                     <th></th>
                 </tr>
             </thead>
@@ -45,6 +46,26 @@ $fmt    = Text::_('DATE_FORMAT_LC5');
                     <td><?php echo htmlspecialchars((string) ($item->creator ?? ''), ENT_QUOTES, 'UTF-8'); ?></td>
                     <td><?php echo HTMLHelper::_('date', $item->expires, $fmt); ?></td>
                     <td><?php echo $item->last_used ? HTMLHelper::_('date', $item->last_used, $fmt) . ' (' . (int) $item->uses . ')' : Text::_('COM_WEBGANTEPRIMA_NEVER'); ?></td>
+                    <td>
+                        <?php $st = (string) ($item->approval_status ?? 'pending'); ?>
+                        <?php if ($st === 'approved' || $st === 'changes') : ?>
+                            <span class="badge <?php echo $st === 'approved' ? 'bg-success' : 'bg-warning text-dark'; ?>"><?php echo Text::_($st === 'approved' ? 'COM_WEBGANTEPRIMA_STATUS_APPROVED' : 'COM_WEBGANTEPRIMA_STATUS_CHANGES'); ?></span>
+                            <div class="small text-muted"><?php echo HTMLHelper::_('date', $item->approval_at, $fmt); ?></div>
+                            <?php $c = (string) ($item->approval_comment ?? ''); ?>
+                            <?php if ($c !== '') : ?>
+                                <?php if (mb_strlen($c) > 120) : ?>
+                                    <details class="small">
+                                        <summary><?php echo htmlspecialchars(mb_substr($c, 0, 120), ENT_QUOTES, 'UTF-8'); ?>&hellip;</summary>
+                                        <div style="white-space:pre-wrap"><?php echo htmlspecialchars($c, ENT_QUOTES, 'UTF-8'); ?></div>
+                                    </details>
+                                <?php else : ?>
+                                    <div class="small" style="white-space:pre-wrap"><?php echo htmlspecialchars($c, ENT_QUOTES, 'UTF-8'); ?></div>
+                                <?php endif; ?>
+                            <?php endif; ?>
+                        <?php else : ?>
+                            <span class="badge bg-secondary"><?php echo Text::_('COM_WEBGANTEPRIMA_STATUS_PENDING'); ?></span>
+                        <?php endif; ?>
+                    </td>
                     <td class="text-end">
                         <form action="<?php echo $action; ?>" method="post" class="d-inline">
                             <input type="hidden" name="task" value="link.revokeFromOverview">

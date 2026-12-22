@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <extension type="package" method="upgrade">
-    <name>WebG Anteprima clienti</name>
+    <name>WebG Client Preview</name>
     <author>Marco Galassi (WebG)</author>
     <authorEmail>marco.galassi@webg.it</authorEmail>
     <authorUrl>https://www.webg.it</authorUrl>
@@ -9,13 +9,13 @@
     <license>GNU General Public License version 2 or later</license>
     <licence>GNU General Public Licence version 2 or later (GPL-2.0-or-later)</licence>
     <packagename>webganteprima</packagename>
-    <version>0.1.4</version>
+    <version>0.2.0</version>
     <scriptfile>script.php</scriptfile>
     <url>https://github.com/WebG-it/webganteprima</url>
     <packagerurl>https://www.webg.it</packagerurl>
-    <description>WebG Anteprima clienti - private, expiring preview links for articles that are not published yet (Joomla 6). Installs the component, the system plugin, the page cache plugin and the cleanup task plugin.</description>
+    <description>WebG Client Preview - share an unpublished Joomla article with a customer through a private link with an expiry date, no login needed. The customer can approve it or ask for changes (optional), and an icon in the article list shows the state. Installs the component, the system plugin, the page cache plugin and the cleanup task plugin.</description>
     <updateservers>
-        <server type="extension" name="WebG Anteprima clienti">https://raw.githubusercontent.com/WebG-it/webganteprima/main/updates-pkg.xml</server>
+        <server type="extension" name="WebG Client Preview">https://raw.githubusercontent.com/WebG-it/webganteprima/main/updates-pkg.xml</server>
     </updateservers>
     <files folder="packages">
         <file type="component" id="com_webganteprima">com_webganteprima.zip</file>
