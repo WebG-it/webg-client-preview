@@ -55,20 +55,20 @@ def release(s, aid):
 def main():
     s, ok = login(os.environ['WGP_USER'], os.environ['WGP_PASS'])
     check('login to the test site backend', ok)
-    T.sql("DELETE FROM jp_webganteprima_links")
+    T.sql("DELETE FROM jp_webganteprima_links WHERE %s" % T.SC)
     A, B, PUB = T.IDS['A'], T.IDS['B'], T.IDS['PUB']
     B_ = B
 
     html = edit_page(s, A)
     check('button on an unpublished article', 'PLG_SYSTEM_WEBGANTEPRIMA' not in html and ('Genera link' in html or 'Generate link' in html) and 'com_webganteprima' in html)
-    i_btn = html.find('com_webganteprima&amp;view=link')
-    i_help = max(html.rfind('joomla-toolbar-button', 0, html.find('help')), 0) if 'help' in html else -1
-    pos_ok = i_btn > 0
-    # order: preview and (when enabled) accessibility check before our button, help after it
-    i_prev = html.find('task="article.preview"') if 'article.preview' in html else html.find('preview')
-    helps = [m.start() for m in re.finditer(r'(?i)(inlinehelp|class="button-help|JTOOLBAR_HELP|Aiuto|>Help<)', html)]
-    after_help = [h for h in helps if h > i_btn]
-    check('button is placed before the help buttons', pos_ok and len(after_help) > 0, 'btn@%d helps@%s' % (i_btn, helps[:4]))
+    labels = [re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', m.group(0))).strip()
+              for m in re.finditer(r'<joomla-toolbar-button[^>]*>.*?</joomla-toolbar-button>', html, flags=re.S)]
+    mine = [i for i, t in enumerate(labels) if t in ('Generate link', 'Genera link')]
+    a11y = [i for i, t in enumerate(labels) if t in ('Accessibility Check', 'Controllo Accessibilit\u00e0')]
+    help_ = [i for i, t in enumerate(labels) if t in ('Help', 'Aiuto')]
+    check('toolbar order: Accessibility Check, then Generate link, then Help',
+          len(mine) == 1 and len(a11y) == 1 and len(help_) == 1 and a11y[0] + 1 == mine[0] and mine[0] < help_[0],
+          'order: ' + ' | '.join(labels[-6:]))
     release(s, A)
 
     html = edit_page(s, PUB)
@@ -91,13 +91,13 @@ def main():
     post = BASE + '/administrator/index.php?option=com_webganteprima&tmpl=component'
     # generate without CSRF token
     r = s.post(post, data={'task': 'link.generate', 'article_id': A, 'days': 7})
-    check('generate without CSRF token creates nothing', T.sql("SELECT COUNT(*) FROM jp_webganteprima_links").strip() == '0')
+    check('generate without CSRF token creates nothing', T.sql("SELECT COUNT(*) FROM jp_webganteprima_links WHERE %s" % T.SC).strip() == '0')
     # generate ok
     r = s.post(post, data={'task': 'link.generate', 'article_id': A, 'days': 7, 'label': 'Cliente "x" & <i>y</i>', tok: '1'}, allow_redirects=True)
     m = re.search(r'id="wgp-new-link"[^>]*value="([^"]+)"', r.text)
     link = m.group(1).replace('&amp;', '&') if m else ''
     check('generate shows the link once', bool(link) and 'wgp=' in link, link.split('wgp=')[0])
-    row = T.sql("SELECT TIMESTAMPDIFF(DAY,UTC_TIMESTAMP(),expires), label, LENGTH(token_hash) FROM jp_webganteprima_links").split()
+    row = T.sql("SELECT TIMESTAMPDIFF(DAY,UTC_TIMESTAMP(),expires), label, LENGTH(token_hash) FROM jp_webganteprima_links WHERE %s" % T.SC).split()
     check('expiry is 7 days, hash is 64 chars', row[:1] == ['6'] or row[:1] == ['7'], str(row))
     r2 = s.get(win % A)
     check('link is not shown again after leaving the window', 'wgp-new-link' not in r2.text and 'wgp=' not in r2.text)
@@ -108,13 +108,13 @@ def main():
     check('generated link opens the article, public', pub.status_code == 200 and 'Testo segreto A' in pub.text, 'status %s url %s' % (pub.status_code, path.path + '?' + path.query.split('wgp')[0]))
     # clamp to max
     r = s.post(post, data={'task': 'link.generate', 'article_id': A, 'days': 9999, tok: '1'}, allow_redirects=True)
-    mx = T.sql("SELECT MAX(TIMESTAMPDIFF(DAY,UTC_TIMESTAMP(),expires)) FROM jp_webganteprima_links").strip()
+    mx = T.sql("SELECT MAX(TIMESTAMPDIFF(DAY,UTC_TIMESTAMP(),expires)) FROM jp_webganteprima_links WHERE %s" % T.SC).strip()
     check('days above the maximum are clamped (90)', mx in ('89', '90'), mx)
     # no link for a visible article
-    n0 = T.sql("SELECT COUNT(*) FROM jp_webganteprima_links").strip()
+    n0 = T.sql("SELECT COUNT(*) FROM jp_webganteprima_links WHERE %s" % T.SC).strip()
     T.sql("UPDATE jp_content SET state=1 WHERE id=%d" % B)
     r = s.post(post, data={'task': 'link.generate', 'article_id': B, 'days': 5, tok: '1'}, allow_redirects=True)
-    check('no link is created for an article already visible', T.sql("SELECT COUNT(*) FROM jp_webganteprima_links").strip() == n0)
+    check('no link is created for an article already visible', T.sql("SELECT COUNT(*) FROM jp_webganteprima_links WHERE %s" % T.SC).strip() == n0)
     T.sql("UPDATE jp_content SET state=0 WHERE id=%d" % B)
     # revoke across articles must not work
     lid = T.sql("SELECT id FROM jp_webganteprima_links WHERE article_id=%d ORDER BY id LIMIT 1" % A).strip()
@@ -138,9 +138,12 @@ def main():
         T.sql("UPDATE jp_content SET state=%d WHERE id=%d" % (st, B_))
         html = edit_page(s, B_); release(s, B_)
         check('no button on a %s article' % name, 'com_webganteprima&amp;view=link' not in html)
-        n0 = T.sql("SELECT COUNT(*) FROM jp_webganteprima_links").strip()
+        wtxt = s.get(win % B_).text
+        want = 'in the Trash' if st == -2 else 'already visible to the public'
+        check('window for a %s article: right message, no form' % name, want in wtxt and 'name="days"' not in wtxt)
+        n0 = T.sql("SELECT COUNT(*) FROM jp_webganteprima_links WHERE %s" % T.SC).strip()
         s.post(post, data={'task': 'link.generate', 'article_id': B_, 'days': 5, tok: '1'})
-        check('no link created for a %s article' % name, T.sql("SELECT COUNT(*) FROM jp_webganteprima_links").strip() == n0)
+        check('no link created for a %s article' % name, T.sql("SELECT COUNT(*) FROM jp_webganteprima_links WHERE %s" % T.SC).strip() == n0)
     T.sql("UPDATE jp_content SET state=0 WHERE id=%d" % B_)
     # links are revoked when the article goes to the trash from the list
     t = T.new_token(); T.seed(B_, t)
@@ -155,7 +158,7 @@ def main():
     # nobody logged in
     r = requests.get(BASE + '/administrator/index.php?option=com_webganteprima&view=link&tmpl=component&article_id=%d' % A, headers=H, allow_redirects=False)
     check('window is closed to anonymous visitors', 'name="days"' not in r.text)
-    T.sql("DELETE FROM jp_webganteprima_links")
+    T.sql("DELETE FROM jp_webganteprima_links WHERE %s" % T.SC)
     print('\n%d/%d passed' % (sum(results), len(results)))
     sys.exit(0 if all(results) else 1)
 

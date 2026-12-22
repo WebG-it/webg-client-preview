@@ -14,7 +14,7 @@
         <downloads>
             <downloadurl type="full" format="zip">https://raw.githubusercontent.com/WebG-it/webganteprima/main/dist/pkg_webganteprima-0.1.0.zip</downloadurl>
         </downloads>
-        <sha256>e17b0c339d8a023a60dd033ddb69f1cd4079b2c6bd73422bb5f386b6b88293b2</sha256>
+        <sha256>d70ed29cb74998d91aea097631bd718ffa41d9f3a93c446ebca013fadc1e4244</sha256>
         <tags>
             <tag>stable</tag>
         </tags>

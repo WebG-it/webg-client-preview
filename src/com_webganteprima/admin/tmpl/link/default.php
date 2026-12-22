@@ -22,10 +22,12 @@ $fmt     = Text::_('DATE_FORMAT_LC5');
     <h1 class="h4"><?php echo Text::_('COM_WEBGANTEPRIMA_LINK_TITLE'); ?></h1>
     <p class="text-muted"><?php echo htmlspecialchars((string) $article->title, ENT_QUOTES, 'UTF-8'); ?></p>
 
-    <?php if ($this->trashed) : ?>
-        <div class="alert alert-warning"><?php echo Text::_('COM_WEBGANTEPRIMA_TRASHED'); ?></div>
-    <?php elseif ($this->visible) : ?>
-        <div class="alert alert-info"><?php echo Text::_('COM_WEBGANTEPRIMA_ALREADY_VISIBLE'); ?></div>
+    <?php if (!$this->canPreview) : ?>
+        <?php if ($this->trashed) : ?>
+            <div class="alert alert-warning"><?php echo Text::_('COM_WEBGANTEPRIMA_TRASHED'); ?></div>
+        <?php else : ?>
+            <div class="alert alert-info"><?php echo Text::_('COM_WEBGANTEPRIMA_ALREADY_VISIBLE'); ?></div>
+        <?php endif; ?>
     <?php else : ?>
         <?php if (!$this->categoryPublished) : ?>
             <div class="alert alert-warning"><?php echo Text::_('COM_WEBGANTEPRIMA_WARN_CATEGORY'); ?></div>

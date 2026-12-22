@@ -5,6 +5,7 @@ import hashlib, os, re, secrets, subprocess, sys, base64, urllib.request, urllib
 
 BASE = os.environ.get('WGP_BASE', 'http://127.0.0.1:8092')
 DB = os.environ.get('WGP_DB', 'joomla-prove-j6-db-1')
+SC = 'article_id IN (695,696,697,698,699,700)'   # every query on the links table is limited to the test articles
 IDS = dict(A=695, B=696, FUT=697, PUB=698, CATNP=699, REG=700)
 
 
@@ -58,7 +59,7 @@ def norm(body):
 
 
 def main():
-    sql("DELETE FROM jp_webganteprima_links")
+    sql("DELETE FROM jp_webganteprima_links WHERE %s" % SC)
     A, B = IDS['A'], IDS['B']
 
     # baseline: what any visitor gets for an unpublished article
@@ -142,13 +143,13 @@ def main():
     # neighbours: Page Navigation must not name other drafts of the category
     sql("UPDATE jp_content SET attribs='%s' WHERE id IN (%d,%d,%d,%d)" % ('{"show_item_navigation":"1"}', A, B, IDS['FUT'], IDS['PUB']))
     try:
-        sql("DELETE FROM jp_webganteprima_links")
+        sql("DELETE FROM jp_webganteprima_links WHERE %s" % SC)
         tn = new_token(); seed(A, tn)
         s, h, b = get(url(A, tn))
         check('preview page does not name other drafts (Page Navigation on)', s == 200 and 'Testo segreto A' in b and 'WGP bozza B' not in b and 'WGP programmato' not in b and 'pagenavigation' not in b, 'status %s' % s)
     finally:
         sql("UPDATE jp_content SET attribs='{}' WHERE id IN (%d,%d,%d,%d)" % (A, B, IDS['FUT'], IDS['PUB']))
-        sql("DELETE FROM jp_webganteprima_links")
+        sql("DELETE FROM jp_webganteprima_links WHERE %s" % SC)
 
     # trashed (-2): refused. archived (2): visible, so no banner, no grant
     sql("UPDATE jp_content SET state=-2 WHERE id=%d" % B)
@@ -161,13 +162,13 @@ def main():
     s, h, b = get(url(IDS['PUB'], ta))
     check('archived article: normal page, no banner, no preview headers', s == 200 and 'wgp-banner' not in b and h.get('referrer-policy') != 'no-referrer')
     sql("UPDATE jp_content SET state=1 WHERE id=%d" % IDS['PUB'])
-    sql("DELETE FROM jp_webganteprima_links")
+    sql("DELETE FROM jp_webganteprima_links WHERE %s" % SC)
 
     # stored value is a hash, never the token
     t6 = new_token(); seed(A, t6)
-    stored = sql("SELECT GROUP_CONCAT(token_hash) FROM jp_webganteprima_links")
+    stored = sql("SELECT GROUP_CONCAT(token_hash) FROM jp_webganteprima_links WHERE %s" % SC)
     check('database holds only hashes', t6 not in stored and hashlib.sha256(t6.encode()).hexdigest() in stored)
-    sql("DELETE FROM jp_webganteprima_links")
+    sql("DELETE FROM jp_webganteprima_links WHERE %s" % SC)
 
     print('\n%d/%d passed' % (sum(results), len(results)))
     sys.exit(0 if all(results) else 1)

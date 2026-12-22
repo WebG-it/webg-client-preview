@@ -25,7 +25,7 @@ def main():
     T.sql("INSERT INTO jp_users (name,username,email,password,block,sendEmail,registerDate,params,requireReset) VALUES ('WGP autore','wgpautore','wgp-autore@example.invalid','%s',0,0,NOW(),'{}',0)" % h)
     uid = T.sql("SELECT id FROM jp_users WHERE username='wgpautore'").strip()
     T.sql("INSERT INTO jp_user_usergroup_map (user_id,group_id) VALUES (%s,3)" % uid)
-    T.sql("DELETE FROM jp_webganteprima_links")
+    T.sql("DELETE FROM jp_webganteprima_links WHERE %s" % T.SC)
     A, B_ = T.IDS['A'], T.IDS['B']
     try:
         s, ok = B.login('wgpautore', PW)
@@ -36,7 +36,7 @@ def main():
         check('window refused for an article the user cannot edit', 'name="days"' not in r.text and r.status_code in (403, 404, 200), 'status %s' % r.status_code)
         tok = B.form_token(s.get(B.BASE + '/administrator/index.php?option=com_content&view=articles').text) or B.form_token(r.text) or 'x' * 32
         s.post(post, data={'task': 'link.generate', 'article_id': A, 'days': 5, tok: '1'})
-        check('limited user cannot generate on a foreign article', T.sql("SELECT COUNT(*) FROM jp_webganteprima_links").strip() == '0')
+        check('limited user cannot generate on a foreign article', T.sql("SELECT COUNT(*) FROM jp_webganteprima_links WHERE %s" % T.SC).strip() == '0')
         # own article: edit.own
         T.sql("UPDATE jp_content SET created_by=%s WHERE id=%d" % (uid, B_))
         r = s.get(win % B_)
@@ -65,7 +65,7 @@ def main():
         T.sql("DELETE FROM jp_users WHERE id=%s" % uid)
         T.sql("UPDATE jp_content SET created_by=42 WHERE id=%d" % B_)
         T.sql("UPDATE jp_assets SET rules='%s' WHERE name='root.1'" % old.replace("'", "''"))
-        T.sql("DELETE FROM jp_webganteprima_links")
+        T.sql("DELETE FROM jp_webganteprima_links WHERE %s" % T.SC)
     print('\n%d/%d passed' % (sum(results), len(results)))
     sys.exit(0 if all(results) else 1)
 

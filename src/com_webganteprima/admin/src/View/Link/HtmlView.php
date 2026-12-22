@@ -25,7 +25,7 @@ class HtmlView extends BaseHtmlView
     public ?object $article = null;
     public array $links = [];
     public array $limits = [];
-    public bool $visible = false;
+    public bool $canPreview = false;
     public bool $trashed = false;
     public bool $publicAccess = true;
     public bool $categoryPublished = true;
@@ -43,7 +43,7 @@ class HtmlView extends BaseHtmlView
         }
 
         $this->article           = $access->getArticle($articleId);
-        $this->visible           = Access::isPubliclyVisible($this->article);
+        $this->canPreview        = Access::canPreview($this->article);
         $this->trashed           = (int) $this->article->state === -2;
         $this->limits            = Access::durations();
         $this->links             = (new LinkStore($db))->listForArticle($articleId);
