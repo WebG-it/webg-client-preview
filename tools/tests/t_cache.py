@@ -13,6 +13,10 @@ def cli(*a):
     return r.stdout + r.stderr
 
 
+def ext_id(element, folder):
+    return T.sql("SELECT extension_id FROM jp_extensions WHERE type='plugin' AND element='%s' AND folder='%s'" % (element, folder)).strip()
+
+
 def run(label):
     A = T.IDS['A']
     T.sql("DELETE FROM jp_webganteprima_links")
@@ -36,18 +40,19 @@ def run(label):
 
 def main():
     without = '--without-pagecache-plugin' in sys.argv
-    cli('extension:enable', '182')
+    cache_id, pc_id = ext_id('cache', 'system'), ext_id('webganteprima', 'pagecache')
+    cli('extension:enable', cache_id)
     if without:
-        cli('extension:disable', '336')
+        cli('extension:disable', pc_id)
     res = []
     for mode in ('1', '2'):
         cli('config:set', 'caching=' + mode)
         subprocess.run(['sudo', 'docker', 'exec', C, 'sh', '-c', 'find cache administrator/cache -type f -name "*.php" -o -type f -name "*.cache" 2>/dev/null | head -0'])
         res.append(run('caching=%s page cache plugin on%s' % (mode, ', pagecache plugin OFF' if without else '')))
     cli('config:set', 'caching=0')
-    cli('extension:disable', '182')
+    cli('extension:disable', cache_id)
     if without:
-        cli('extension:enable', '336')
+        cli('extension:enable', pc_id)
     T.sql("DELETE FROM jp_webganteprima_links")
     sys.exit(0 if all(res) else 1)
 
