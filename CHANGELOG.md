@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.1, 22-12-2026 (pacchetto, componente e plugin): rifiniture della revisione di sicurezza della 0.2.0
+
+1. **Limite di risposte atomico.** Il limite di risposte all'ora per link e la registrazione sono un unico passo in una transazione, con il link bloccato (`SELECT ... FOR UPDATE`): 50 risposte simultanee danno esattamente 5 righe e al massimo 5 mail (provato).
+2. **Tetto allo storico.** Lo storico di un link tiene al massimo 100 risposte, le piu' vecchie si cancellano; alla scadenza vera del link va via con lui (provato).
+3. **La mail non rallenta il cliente.** Il cliente riceve subito la risposta (303 a corpo vuoto, connessione chiusa), la mail parte dopo, con un timeout breve; un mail server lento o spento non lo trattiene.
+4. **Aggiornamenti rieseguibili.** Gli script di aggiornamento del database (0.2.0 e 0.2.1) controllano prima se la colonna o l'indice ci sono gia': si possono rilanciare senza errori e senza cambiare un dato dei link (provato anche partendo dalle tabelle della 0.1.4).
+Si aggiorna da "Trova aggiornamenti".
+
 ## 0.2.0, 22-12-2026 (pacchetto, componente e plugin): approvazione del cliente, icona nell'elenco articoli, nome WebG Client Preview
 
 1. **Nome.** L'estensione si chiama "WebG Client Preview" (pacchetto, componente, plugin, menu; inglese completo e italiano). L'elemento resta `pkg_webganteprima`: chi ha la 0.1.x si aggiorna da "Trova aggiornamenti".

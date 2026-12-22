@@ -46,6 +46,8 @@ python3 tools/tests/t_stress.py 30    # concurrent preview requests while the la
 python3 tools/jed_check.py            # official JED Checker rules -> docs/jed-<version>-J6.md
 ```
 
+Release process: a candidate lives on a branch `release/<version>` with its zip and `<zip>.sha256`; `updates-pkg.xml` and the tag on `main` are only touched after the final OK (a push to `main` with a new `updates-pkg.xml` IS a release: sites are offered the update). Before every round of tests run `python3 tools/tests/preflight.py <version>`: only one session at a time on the test site.
+
 Updates: `https://raw.githubusercontent.com/WebG-it/webganteprima/main/updates-pkg.xml` (the repo has to be public for
 Joomla to read it). Release rule: every change raises the version and the date in the manifests, CHANGELOG and
 updates xml together; `tools/build.py` stops if they disagree.

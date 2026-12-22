@@ -27,6 +27,13 @@ final class ApprovalStore
     /** Longest comment kept, in characters. */
     public const COMMENT_MAX = 1500;
 
+    /** Answers kept in the history of one link: beyond this the oldest go. */
+    public const HISTORY_MAX = 100;
+
+    public const RECORDED  = 'recorded';
+    public const TOO_MANY  = 'too_many';
+    public const FAILED    = 'failed';
+
     public function __construct(private readonly DatabaseInterface $db)
     {
     }
@@ -157,34 +164,111 @@ final class ApprovalStore
         return (int) $this->db->setQuery($query)->loadResult();
     }
 
-    /** Keep an answer: the history gets a row, the link gets the last answer. */
-    public function record(int $linkId, int $articleId, string $status, string $comment): void
+    /**
+     * Keep an answer, ATOMICALLY, if the link is under its limit of answers in the last hour.
+     *
+     * One transaction: the row of the link is locked first (SELECT ... FOR UPDATE), so two answers of the same link wait for each
+     * other; then the answers of the last hour are counted, the history gets a row, the link gets the last answer, the history of
+     * the link is cut to HISTORY_MAX rows. Fifty simultaneous answers give exactly the limit, never more.
+     *
+     * @return string RECORDED, TOO_MANY (limit reached) or FAILED (the link is gone or the database refused)
+     */
+    public function tryRecord(int $linkId, int $articleId, string $status, string $comment, int $perHour): string
     {
         $status = self::normaliseStatus($status);
         $now    = Factory::getDate()->toSql();
+        $since  = Factory::getDate('-1 hour')->toSql();
+        $db     = $this->db;
 
-        $insert = $this->db->createQuery()
-            ->insert($this->db->quoteName('#__webganteprima_responses'))
-            ->columns($this->db->quoteName(['link_id', 'article_id', 'status', 'comment', 'created']))
-            ->values(':link, :article, :status, :comment, :now')
-            ->bind(':link', $linkId, ParameterType::INTEGER)
-            ->bind(':article', $articleId, ParameterType::INTEGER)
-            ->bind(':status', $status)
-            ->bind(':comment', $comment)
-            ->bind(':now', $now);
-        $this->db->setQuery($insert)->execute();
+        try {
+            $db->transactionStart();
 
-        $update = $this->db->createQuery()
-            ->update($this->db->quoteName('#__webganteprima_links'))
-            ->set($this->db->quoteName('approval_status') . ' = :status')
-            ->set($this->db->quoteName('approval_comment') . ' = :comment')
-            ->set($this->db->quoteName('approval_at') . ' = :now')
-            ->where($this->db->quoteName('id') . ' = :id')
-            ->bind(':status', $status)
-            ->bind(':comment', $comment)
-            ->bind(':now', $now)
-            ->bind(':id', $linkId, ParameterType::INTEGER);
-        $this->db->setQuery($update)->execute();
+            // The lock. Joomla's query builder has no FOR UPDATE: the id is an integer, written as such.
+            $locked = (int) $db->setQuery(
+                'SELECT ' . $db->quoteName('id') . ' FROM ' . $db->quoteName('#__webganteprima_links') . ' WHERE ' . $db->quoteName('id') . ' = ' . (int) $linkId . ' FOR UPDATE'
+            )->loadResult();
+
+            if ($locked !== $linkId) {
+                $db->transactionRollback();
+
+                return self::FAILED;
+            }
+
+            $count = $db->createQuery()
+                ->select('COUNT(*)')
+                ->from($db->quoteName('#__webganteprima_responses'))
+                ->where($db->quoteName('link_id') . ' = :id')
+                ->where($db->quoteName('created') . ' > :since')
+                ->bind(':id', $linkId, ParameterType::INTEGER)
+                ->bind(':since', $since);
+
+            if ((int) $db->setQuery($count)->loadResult() >= $perHour) {
+                $db->transactionRollback();
+
+                return self::TOO_MANY;
+            }
+
+            $insert = $db->createQuery()
+                ->insert($db->quoteName('#__webganteprima_responses'))
+                ->columns($db->quoteName(['link_id', 'article_id', 'status', 'comment', 'created']))
+                ->values(':link, :article, :status, :comment, :now')
+                ->bind(':link', $linkId, ParameterType::INTEGER)
+                ->bind(':article', $articleId, ParameterType::INTEGER)
+                ->bind(':status', $status)
+                ->bind(':comment', $comment)
+                ->bind(':now', $now);
+            $db->setQuery($insert)->execute();
+
+            if ($db->getAffectedRows() !== 1) {
+                $db->transactionRollback();
+
+                return self::FAILED;
+            }
+
+            $update = $db->createQuery()
+                ->update($db->quoteName('#__webganteprima_links'))
+                ->set($db->quoteName('approval_status') . ' = :status')
+                ->set($db->quoteName('approval_comment') . ' = :comment')
+                ->set($db->quoteName('approval_at') . ' = :now')
+                ->where($db->quoteName('id') . ' = :id')
+                ->bind(':status', $status)
+                ->bind(':comment', $comment)
+                ->bind(':now', $now)
+                ->bind(':id', $linkId, ParameterType::INTEGER);
+            $db->setQuery($update)->execute();
+
+            // Hard ceiling of the history of one link: the oldest answers beyond HISTORY_MAX are deleted.
+            $keep = $db->createQuery()
+                ->select($db->quoteName('id'))
+                ->from($db->quoteName('#__webganteprima_responses'))
+                ->where($db->quoteName('link_id') . ' = :id')
+                ->order($db->quoteName('id') . ' DESC')
+                ->bind(':id', $linkId, ParameterType::INTEGER);
+            $keepIds = $db->setQuery($keep, 0, self::HISTORY_MAX)->loadColumn();
+
+            if (\count($keepIds) >= self::HISTORY_MAX) {
+                $oldest = (int) min($keepIds);
+                $cut    = $db->createQuery()
+                    ->delete($db->quoteName('#__webganteprima_responses'))
+                    ->where($db->quoteName('link_id') . ' = :id')
+                    ->where($db->quoteName('id') . ' < :oldest')
+                    ->bind(':id', $linkId, ParameterType::INTEGER)
+                    ->bind(':oldest', $oldest, ParameterType::INTEGER);
+                $db->setQuery($cut)->execute();
+            }
+
+            $db->transactionCommit();
+
+            return self::RECORDED;
+        } catch (\Throwable $e) {
+            try {
+                $db->transactionRollback();
+            } catch (\Throwable $ignored) {
+                // nothing more to undo
+            }
+
+            return self::FAILED;
+        }
     }
 
     /** Every answer of the given links, newest first, grouped by link id. */

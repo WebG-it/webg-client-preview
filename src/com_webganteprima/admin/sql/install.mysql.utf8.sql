@@ -28,5 +28,6 @@ CREATE TABLE IF NOT EXISTS `#__webganteprima_responses` (
   `created` datetime NOT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_link_created` (`link_id`, `created`),
+  KEY `idx_link_id` (`link_id`, `id`),
   KEY `idx_article` (`article_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 DEFAULT COLLATE=utf8mb4_unicode_ci;

@@ -81,6 +81,9 @@ def main():
     zip_dir(pkg_dir, out)
     sha = hashlib.sha256(open(out, "rb").read()).hexdigest()
     print("package %s\nfile    %s\nsha256  %s" % (version, out, sha))
+    # The sha256 also in a file of its own, so a release candidate can be published on a branch without touching updates-pkg.xml.
+    with open(out + ".sha256", "w", encoding="utf-8", newline="\n") as fh:
+        fh.write("%s  %s\n" % (sha, os.path.basename(out)))
 
     if "--xml" in sys.argv:
         p = os.path.join(ROOT, "updates-pkg.xml")

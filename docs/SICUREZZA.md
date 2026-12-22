@@ -1,4 +1,4 @@
-# Sicurezza di WebG Client Preview (0.2.0)
+# Sicurezza di WebG Client Preview (0.2.1)
 
 Documento per la revisione di sicurezza. Il codice e' piccolo: `src/com_webganteprima/admin/src/Service/` (token,
 accesso), `src/plg_system_webganteprima/src/` (servire l'anteprima), `Controller/LinkController.php` (creare e revocare).
@@ -97,7 +97,8 @@ Il modulo "Approvo / Chiedi modifiche" e' pubblico, quindi ogni controllo e' sul
 - valore anti-CSRF senza sessione: HMAC-SHA256 del codice del link con un seme casuale per link (colonna `csrf_seed`) e l'ora corrente (valgono l'ora in corso e la precedente); un valore preso da un altro link o da un altro codice non vale;
 - azione ammessa solo `approve` o `changes`; commento di solo testo (tag tolti, caratteri di controllo tolti, al massimo 1500 caratteri), obbligatorio (almeno 3 caratteri) per le modifiche; il testo e' escapato in ogni uscita (finestra, panoramica, mail in testo semplice);
 - nessun dato del cliente entra nelle intestazioni della mail: l'oggetto ha solo il titolo dell'articolo, senza a capo e senza tag; gli indirizzi si validano e non possono contenere a capo (provato con una mail vera catturata: nessun Bcc, un solo Subject);
-- limite di risposte per link all'ora (5 di default, si cambia nelle opzioni); vale l'ultima risposta, tutte restano nello storico (tabella `#__webganteprima_responses`), che sparisce con il link; l'invio della mail non puo' mai bloccare la risposta;
+- limite di risposte per link all'ora (5 di default, si cambia nelle opzioni), **atomico dalla 0.2.1**: il conteggio e la registrazione sono un solo passo in una transazione con la riga del link bloccata (`SELECT ... FOR UPDATE`), quindi 50 risposte simultanee danno esattamente 5 righe e 5 mail (provato, `t_race.py`); vale l'ultima risposta, tutte restano nello storico (tabella `#__webganteprima_responses`), che e' tagliato a 100 risposte per link (le piu' vecchie si cancellano) e sparisce con il link; la mail parte dopo la risposta (303 a corpo vuoto, connessione chiusa, timeout breve): un mail server lento non trattiene il cliente e non puo' mai bloccare la risposta;
+- gli script di aggiornamento del database si possono rilanciare: ogni ALTER e' marcato `/** CAN FAIL **/` (il segno che l'installatore di Joomla riconosce) e `CREATE TABLE` ha `IF NOT EXISTS`; non si puo' usare SQL dinamico (`PREPARE`) perche' Joomla esegue le query con istruzioni preparate, che `PREPARE` non accetta (provato);
 - le etichette dei pulsanti vengono dalle opzioni (una costante di lingua o un testo libero, escapato).
 
 ## Icona nell'elenco articoli (0.2.0)

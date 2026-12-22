@@ -86,6 +86,7 @@ final class ApprovalMail
 
         try {
             $mailer = Factory::getContainer()->get(MailerFactoryInterface::class)->createMailer();
+            $mailer->Timeout = 10;   // seconds: a slow mail server must not hold anything for long
             $mailer->isHtml(false);
             $mailer->setSubject($subject);
             $mailer->setBody($body);

@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""The update scripts can be run again: from the tables of an old release (scratch database) and on the live test database, twice,
+without error and without touching one value of the links (hash, expiry, article, copy, label)."""
+import glob, os, re, subprocess, sys
+import t_frontend as T
+
+here = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+UPD = os.path.join(here, 'src', 'com_webganteprima', 'admin', 'sql', 'updates', 'mysql')
+results = []
+
+
+def check(name, ok, info=''):
+    ok = bool(ok)
+    results.append(ok)
+    print(('PASS ' if ok else 'FAIL ') + name + (' | ' + info if info else ''))
+
+
+def mariadb(sql, db='joomla'):
+    # --force: as the Joomla installer does for a statement marked CAN FAIL, go on after an error
+    r = subprocess.run(['sudo', 'docker', 'exec', '-i', T.DB, 'sh', '-c', 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" -N --force %s' % db], input=sql, capture_output=True, text=True)
+    return r.returncode, (r.stdout + r.stderr)
+
+
+def only_already_there(out):
+    """The only errors tolerated on a second run: duplicate column (1060) and duplicate key name (1061), nothing else."""
+    errs = re.findall(r'ERROR (\d+)', out)
+    return all(e in ('1060', '1061') for e in errs)
+
+
+def marked(sql):
+    return all('/** CAN FAIL **/;' in stmt for stmt in re.split(r'(?<=;)\s*\n', sql) if stmt.strip().upper().startswith('ALTER TABLE'))
+
+
+def versions():
+    return sorted((os.path.basename(f)[:-4] for f in glob.glob(os.path.join(UPD, '*.sql'))), key=lambda v: [int(x) for x in v.split('.')])
+
+
+def main():
+    old_install = subprocess.run(['git', '-C', here, 'show', 'v0.1.4:src/com_webganteprima/admin/sql/install.mysql.utf8.sql'], capture_output=True, text=True).stdout
+    check('the 0.1.4 tables are available to start from', 'token_enc' in old_install)
+    mariadb('DROP DATABASE IF EXISTS wgp_sqltest; CREATE DATABASE wgp_sqltest CHARACTER SET utf8mb4')
+    rc, out = mariadb(old_install.replace('#__', 'zz_'), 'wgp_sqltest')
+    check('scratch database with the old tables', rc == 0, out[-120:])
+    rc, out = mariadb("INSERT INTO zz_webganteprima_links (article_id,token_hash,token_enc,label,created,created_by,expires) VALUES "
+                      "(1,REPEAT('a',64),NULL,'one',NOW(),1,NOW()+INTERVAL 5 DAY),(2,REPEAT('b',64),'QUJD','two',NOW(),1,NOW()+INTERVAL 6 DAY),(3,REPEAT('c',64),NULL,'',NOW(),1,NOW()+INTERVAL 7 DAY)", 'wgp_sqltest')
+    cksum = "SELECT MD5(GROUP_CONCAT(CONCAT_WS('|',id,article_id,token_hash,IFNULL(token_enc,'-'),label,created_by,expires,uses) ORDER BY id)) FROM zz_webganteprima_links"
+    rc, before = mariadb(cksum, 'wgp_sqltest')
+    for round_ in (1, 2, 3):
+        for v in versions():
+            if v < '0.2.0':
+                continue
+            sql = open(os.path.join(UPD, v + '.sql'), encoding='utf-8').read().replace('#__', 'zz_')
+            rc, out = mariadb(sql, 'wgp_sqltest')
+            check('run %d of %s.sql: %s' % (round_, v, 'no error' if round_ == 1 else 'only "already there" answers, every ALTER marked CAN FAIL'), (('ERROR' not in out) if round_ == 1 else (only_already_there(out) and marked(sql))), out.strip()[-120:])
+    rc, after = mariadb(cksum, 'wgp_sqltest')
+    check('the links are untouched by the scripts (all values)', before == after and before.strip() != '', before.strip()[:12])
+    rc, cols = mariadb("SELECT GROUP_CONCAT(COLUMN_NAME) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='wgp_sqltest' AND TABLE_NAME='zz_webganteprima_links'", 'wgp_sqltest')
+    check('the new columns are there, once', all(c in cols for c in ('csrf_seed', 'approval_status', 'approval_comment', 'approval_at')) and cols.count('csrf_seed') == 1, cols.strip()[-90:])
+    rc, idx = mariadb("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA='wgp_sqltest' AND TABLE_NAME='zz_webganteprima_responses' AND INDEX_NAME='idx_link_id'", 'wgp_sqltest')
+    check('the new index is there, once per column (2 columns)', idx.strip() == '2', idx.strip())
+    rc, d = mariadb("SELECT approval_status, csrf_seed='' FROM zz_webganteprima_links WHERE id=1", 'wgp_sqltest')
+    check('existing links start as pending with no seed yet', d.split() == ['pending', '1'], d.strip())
+    mariadb('DROP DATABASE wgp_sqltest')
+
+    # the live test database, already migrated: twice more, nothing changes
+    live_before = T.sql("SELECT COUNT(*), IFNULL(MD5(GROUP_CONCAT(token_hash)),'') FROM jp_webganteprima_links")
+    for round_ in (1, 2):
+        for v in versions():
+            if v < '0.2.0':
+                continue
+            sql = open(os.path.join(UPD, v + '.sql'), encoding='utf-8').read().replace('#__', 'jp_')
+            rc, out = mariadb(sql)
+            check('live database, run %d of %s.sql: only "already there" answers' % (round_, v), only_already_there(out) and marked(sql), out.strip()[-120:])
+    check('live database: the links are the same', live_before == T.sql("SELECT COUNT(*), IFNULL(MD5(GROUP_CONCAT(token_hash)),'') FROM jp_webganteprima_links"))
+    # the real thing: Joomla runs the scripts again over tables that already have everything (schema version put back to 0.1.4)
+    ext = T.sql("SELECT extension_id FROM jp_extensions WHERE element='com_webganteprima' AND type='component'").strip()
+    T.sql("UPDATE jp_schemas SET version_id='0.1.4' WHERE extension_id=%s" % ext)
+    snap = "SELECT COUNT(*), IFNULL(MD5(GROUP_CONCAT(CONCAT_WS('|',id,article_id,token_hash,IFNULL(token_enc,'-'),expires,csrf_seed,approval_status) ORDER BY id)),'') FROM jp_webganteprima_links"
+    T.sql("INSERT INTO jp_webganteprima_links (article_id,token_hash,label,created,created_by,expires) VALUES (695,REPEAT('f',64),'wgptest-sql',UTC_TIMESTAMP(),1,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 1 DAY))")
+    snap_before = T.sql(snap)
+    zips = sorted(glob.glob(os.path.join(here, 'dist', 'pkg_webganteprima-*.zip')), key=lambda p: [int(x) for x in re.findall(r'\d+', os.path.basename(p))])
+    subprocess.run(['sudo', 'docker', 'cp', zips[-1], 'joomla-prove-j6-1:/tmp/sqlrerun.zip'])
+    subprocess.run(['sudo', 'docker', 'exec', 'joomla-prove-j6-1', 'chown', 'www-data', '/tmp/sqlrerun.zip'])
+    r = subprocess.run(['sudo', 'docker', 'exec', '-u', 'www-data', 'joomla-prove-j6-1', 'php', 'cli/joomla.php', 'extension:install', '--path=/tmp/sqlrerun.zip'], capture_output=True, text=True)
+    check('Joomla reruns 0.2.0.sql and 0.2.1.sql over tables that already have everything: installed without error', 'successfully' in r.stdout, (r.stdout + r.stderr).strip()[-100:])
+    check('...the schema version is the newest update file again', T.sql("SELECT version_id FROM jp_schemas WHERE extension_id=%s" % ext).strip() == versions()[-1])
+    check('...and not one value of the links changed', snap_before == T.sql(snap))
+    T.sql("DELETE FROM jp_webganteprima_links WHERE label='wgptest-sql'")
+    print('\n%d/%d passed' % (sum(results), len(results)))
+    sys.exit(0 if all(results) else 1)
+
+
+main()

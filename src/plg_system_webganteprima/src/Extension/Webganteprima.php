@@ -207,21 +207,30 @@ final class Webganteprima extends CMSPlugin implements SubscriberInterface
             return;
         }
 
-        $store = new ApprovalStore($this->getDatabase());
+        $store  = new ApprovalStore($this->getDatabase());
+        $status = $do === 'approve' ? ApprovalStore::APPROVED : ApprovalStore::CHANGES;
 
-        if ($store->recentCount((int) $link->id) >= $answers['per_hour']) {
+        // The limit and the recording are one atomic step: simultaneous answers cannot go over the limit.
+        $result = $store->tryRecord((int) $link->id, (int) $article->id, $status, $comment, $answers['per_hour']);
+
+        if ($result === ApprovalStore::TOO_MANY) {
             $this->notice = 'rate';
 
             return;
         }
 
-        $status = $do === 'approve' ? ApprovalStore::APPROVED : ApprovalStore::CHANGES;
-        $store->record((int) $link->id, (int) $article->id, $status, $comment);
+        if ($result !== ApprovalStore::RECORDED) {
+            $this->notice = 'invalid';
 
-        // The mail: never allowed to break the answer of the customer.
+            return;
+        }
+
+        // The customer gets the page back at once (Post/Redirect/Get, empty body); the mail is sent after that.
+        $app->getLanguage()->load('com_webganteprima', JPATH_ADMINISTRATOR);
+
+        $mail = null;
+
         try {
-            $app->getLanguage()->load('com_webganteprima', JPATH_ADMINISTRATOR);
-
             $mail = ApprovalMail::compose(
                 (string) $article->title,
                 $status,
@@ -229,13 +238,51 @@ final class Webganteprima extends CMSPlugin implements SubscriberInterface
                 Uri::root() . 'administrator/index.php?option=com_content&task=article.edit&id=' . (int) $article->id,
                 HTMLHelper::_('date', 'now', Text::_('DATE_FORMAT_LC5'))
             );
-            ApprovalMail::send(ApprovalMail::recipients($this->getDatabase(), (int) $link->created_by, $answers['extra']), $mail['subject'], $mail['body']);
+            $to = ApprovalMail::recipients($this->getDatabase(), (int) $link->created_by, $answers['extra']);
+        } catch (\Throwable $e) {
+            $to = [];
+        }
+
+        $this->redirectThenMail(Uri::getInstance()->toString(), $to, $mail);
+    }
+
+    /**
+     * Send the 303 and end the response FIRST (empty body, Content-Length 0, connection closed; fastcgi_finish_request when the
+     * server has it), then send the mail: a slow mail server never makes the customer wait. Nothing here can break the answer.
+     */
+    private function redirectThenMail(string $url, array $recipients, ?array $mail): void
+    {
+        $app = $this->getApplication();
+
+        $app->setHeader('status', '303', true);
+        $app->setHeader('Location', $url, true);
+        $app->setHeader('Content-Length', '0', true);
+        $app->setHeader('Connection', 'close', true);
+        $app->setBody('');
+        $app->sendHeaders();
+
+        if (\function_exists('fastcgi_finish_request')) {
+            fastcgi_finish_request();
+        } else {
+            while (ob_get_level() > 0) {
+                @ob_end_flush();
+            }
+
+            flush();
+        }
+
+        ignore_user_abort(true);
+
+        try {
+            if ($mail !== null && $recipients) {
+                @set_time_limit(30);
+                ApprovalMail::send($recipients, $mail['subject'], $mail['body']);
+            }
         } catch (\Throwable $e) {
             // The answer is kept even if the mail cannot be sent.
         }
 
-        // Post/Redirect/Get: a reload shows the page, it does not answer again.
-        $app->redirect(Uri::getInstance()->toString(), 303);
+        $app->close();
     }
 
     public function onBeforeCompileHead(BeforeCompileHeadEvent $event): void
