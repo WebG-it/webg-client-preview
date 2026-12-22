@@ -53,7 +53,7 @@ Richiesta di Marco: poter ricopiare un link gia' generato. Il compromesso, detto
   sistema, su `onContentBeforeDisplay` con priorita' alta, mette `show_item_navigation=0` per quella richiesta (provato: la pagina
   non nomina altre bozze). Gli altri punti del core che leggono `core.edit.state` guardano il componente o la categoria, non
   l'articolo, quindi non sono toccati (elenchi, in evidenza, tag, mod_articles, associazioni). Elementi di navigazione/vicini di
-  YOOtheme: non verificabili nel codice qui, da provare su cardiolab con una bozza vicina nella stessa categoria.
+  YOOtheme: non verificabili nel codice qui, da provare sul sito reale con una bozza vicina nella stessa categoria.
 - Restano in vigore i controlli del core: categoria non pubblicata (404), livello di accesso (un articolo Registrato non si vede
   da guest, anche col token), lingua. Moduli, elenchi, correlati, ricerca, feed e sitemap non cambiano: usano le loro query.
 - Nessun parametro della richiesta sceglie altro contenuto: l'id arriva dal router del core, il token si confronta solo con quell'id.
