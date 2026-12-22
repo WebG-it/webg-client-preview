@@ -21,6 +21,8 @@ expiry date, no login. The page is the real article in the real template of the 
 | `plg_pagecache_webganteprima` | Tells "System - Page Cache" never to cache URLs with the preview parameter. **Keep it enabled**: without it a revoked or expired link would keep showing the article from the page cache |
 | `plg_task_webganteprima` | Optional scheduled task that deletes expired links |
 
+Backups: `administrator/components/com_webganteprima/key.php` (the key of the "Copy link" button) is a normal file of the site and belongs in the backups; a full backup holds database and key together, so it is kept like every site backup. After a restore everything works again, copying included.
+
 Requires Joomla 6 or later, PHP 8.3 or later. Tested on Joomla 6.2 with "Behaviour - Backward Compatibility" off.
 
 ## Build and test

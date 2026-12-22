@@ -23,6 +23,7 @@ namespace WebG\Plugin\System\Webganteprima\Extension;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Event\Application\AfterRenderEvent;
 use Joomla\CMS\Event\Application\AfterRouteEvent;
+use Joomla\CMS\Event\Application\BeforeRespondEvent;
 use Joomla\CMS\Event\Application\BeforeCompileHeadEvent;
 use Joomla\CMS\Event\Content\BeforeDisplayEvent;
 use Joomla\CMS\Event\Model\AfterChangeStateEvent;
@@ -55,7 +56,9 @@ final class Webganteprima extends CMSPlugin implements SubscriberInterface
         return [
             'onAfterRoute'          => 'onAfterRoute',
             'onBeforeCompileHead'   => 'onBeforeCompileHead',
-            'onAfterRender'         => 'onAfterRender',
+            // lowest priority: our banner and the clean-up of the metadata come after every other onAfterRender handler
+            'onAfterRender'         => ['onAfterRender', Priority::MIN],
+            'onBeforeRespond'       => ['onBeforeRespond', Priority::MIN],
             'onBeforeDisplay'       => 'onBeforeDisplay',
             'onContentAfterDelete'  => 'onContentAfterDelete',
             'onContentAfterSave'    => 'onContentAfterSave',
@@ -169,9 +172,31 @@ final class Webganteprima extends CMSPlugin implements SubscriberInterface
         $html  = '<div id="wgp-banner" role="status" style="' . $style . '">'
             . htmlspecialchars($text, ENT_QUOTES, 'UTF-8') . '</div>';
 
-        $body = $this->stripTokenFromMetadata(substr($body, 0, $pos) . $html . substr($body, $pos));
+        $app->setBody(substr($body, 0, $pos) . $html . substr($body, $pos));
+        $this->cleanBody();
+    }
 
-        $app->setBody($body);
+    /**
+     * Last look at the page, right before the body is sent: an SEO extension may write its JSON-LD or Open Graph tags in
+     * its own onAfterRender, even after ours at the lowest priority.
+     */
+    public function onBeforeRespond(BeforeRespondEvent $event): void
+    {
+        $this->cleanBody();
+    }
+
+    private function cleanBody(): void
+    {
+        if ($this->grant === null) {
+            return;
+        }
+
+        $app  = $this->getApplication();
+        $body = $app->getBody();
+
+        if ($body !== '') {
+            $app->setBody($this->stripTokenFromMetadata($body));
+        }
     }
 
     /**

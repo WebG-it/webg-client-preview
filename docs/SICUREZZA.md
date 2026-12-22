@@ -27,9 +27,10 @@ Richiesta di Marco: poter ricopiare un link gia' generato. Il compromesso, detto
 - Pubblicazione della chiave senza sovrascrivere: il file temporaneo nasce con umask 0077 (0600) e si collega a `key.php` con `link()`, che
   non sostituisce un file esistente (dove i link fisici non ci sono, creazione esclusiva `x`): due richieste che la creano insieme restano con la
   stessa chiave (provato con dodici processi, `t_key.py`). Un file danneggiato non viene mai sovrascritto: la funzione resta spenta.
-- Chi ha database **e** file system insieme (un backup completo del sito, per esempio) puo' decifrare i link attivi. Si consiglia di
-  escludere `key.php` dai backup del sito, o di tenerne i backup separati dal database. Se il server si compromette del tutto, la
-  chiave e' li': il limite e' quello di qualunque chiave tenuta dal sito, ed e' la ragione per cui i link hanno scadenza e revoca.
+- **Backup**: `key.php` va nei backup come ogni altro file del sito (decisione di Marco, 22-12-2026). Un backup completo contiene quindi
+  database e chiave insieme e permette di decifrare i link attivi: si custodisce come ogni backup del sito (Akeeba lo protegge gia' di
+  default). Dopo un ripristino tutto continua a funzionare, ricopia compresa, perche' la chiave torna con i file. Se il server si compromette
+  del tutto la chiave e' li': il limite e' quello di qualunque chiave tenuta dal sito, ed e' la ragione per cui i link hanno scadenza e revoca.
 - Il link in chiaro non e' mai scritto nell'HTML della lista: la ricopia e' una POST con token CSRF, permesso `core.edit` o
   `core.edit.own` su quell'articolo, legata alla coppia link e articolo (altrimenti 403 o 404), risposta JSON `no-store`.
 - I link creati con la 0.1.0 non hanno la copia (Copia disattivato con la spiegazione): per ricopiarli c'e' "Recupera un link gia'
@@ -88,6 +89,13 @@ pagina stessa); banner con testo da file di lingua e data formattata, escapato.
 Il pulsante "Copia" non faceva niente: lo script non veniva caricato, perche' l'asset puntava a `com_webganteprima/js/copy.js` mentre
 Joomla aggiunge da solo la cartella `js/` (l'URI giusto e' `com_webganteprima/copy.js`) e, per un asset non risolto, non scrive niente
 e non da errore. Ora lo prova un browser vero (`t_copy.py`, Chromium) aprendo la finestra dalla barra dell'articolo.
+
+## 4SEO (verifica in sola lettura su cardiolab, 22-12-2026)
+Nessuna delle 25 tabelle `*_forseo_*` contiene un indirizzo con `wgp=` (pagine, collegamenti, errori, referrer, prestazioni, esclusioni). La
+configurazione di 4SEO ha `collectIncomingUrls` e `collectIncoming404s` spenti (non registra gli indirizzi in arrivo ne' i 404) e
+`collectApplyNoIndex` acceso (le pagine noindex, come l'anteprima, non entrano nella raccolta). Se servisse una cintura in piu', 4SEO offre le
+liste `collectionExclusions` e `perfDataExclusions` (esclusione di indirizzi con segnaposto `{*}`, per esempio `{*}wgp={*}`). 4SEO scrive il suo
+JSON-LD e le sue meta tag in un `onAfterRender` a priorita' minima: il plugin pulisce quindi anche subito prima dell'invio (`onBeforeRespond`).
 
 ## Limiti noti, da sapere
 - Il token e' nell'URL: finisce nei log del server e, se il sito ha Analytics o Umami, nel report della pagina visitata dal cliente.

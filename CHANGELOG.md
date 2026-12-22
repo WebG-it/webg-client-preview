@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.3, 22-12-2026 (pacchetto e plugin di sistema): il token non resta nei metadati scritti da 4SEO
+
+Su un sito con 4SEO il token restava nel blocco JSON-LD di 4SEO (`...html?wgp=...`, due volte), perche' 4SEO scrive i suoi metadati dopo il nostro plugin. Ora la pulizia di `og:url`, `twitter:url` e dei `url` del JSON-LD gira per ultima: all'ultima priorita' di fine pagina e di nuovo subito prima dell'invio, quando nessun altro plugin puo' piu' scrivere. Provata riproducendo l'ordine di 4SEO con un plugin di prova (`t_sim.py`, priorita' piu' bassa del minimo, indirizzo con barre escapate). Nient'altro cambia; si aggiorna da "Trova aggiornamenti".
+
 ## 0.1.2, 22-12-2026 (pacchetto, componente e plugin): rifiniture dopo la revisione di sicurezza
 
 1. **Metadati**: nella pagina d'anteprima il token viene tolto da `og:url`, `twitter:url` e dai `url` del JSON-LD anche quando il separatore e' scritto `\u0026amp;` (un indirizzo con `&amp;` passato dal JSON). Provato con tutte e cinque le forme (`&`, `&amp;`, `%26`, `\u0026`, `\u0026amp;`).

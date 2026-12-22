@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<extension type="plugin" group="system" method="upgrade">
+    <name>plg_system_wgpsim</name>
+    <author>WebG test</author>
+    <creationDate>2026-12-22</creationDate>
+    <version>1.0.0</version>
+    <description>TEST ONLY. Writes SEO-like JSON-LD and Open Graph tags in onAfterRender at a priority lower than the lowest, as an SEO extension may do. Active only with ?wgpsim=1.</description>
+    <namespace path="src">WebG\Test\Wgpsim</namespace>
+    <files>
+        <folder plugin="wgpsim">services</folder>
+        <folder>src</folder>
+    </files>
+</extension>
