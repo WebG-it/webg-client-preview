@@ -57,6 +57,7 @@ def main():
     check('login to the test site backend', ok)
     T.sql("DELETE FROM jp_webganteprima_links")
     A, B, PUB = T.IDS['A'], T.IDS['B'], T.IDS['PUB']
+    B_ = B
 
     html = edit_page(s, A)
     check('button on an unpublished article', 'PLG_SYSTEM_WEBGANTEPRIMA' not in html and ('Genera link' in html or 'Generate link' in html) and 'com_webganteprima' in html)
@@ -131,6 +132,25 @@ def main():
     # overview
     r = s.get(BASE + '/administrator/index.php?option=com_webganteprima&view=links')
     check('overview lists the links', r.status_code == 200 and 'WGP bozza A' in r.text)
+
+    # archived and trashed: no button, no link
+    for st, name in ((2, 'archived'), (-2, 'trashed')):
+        T.sql("UPDATE jp_content SET state=%d WHERE id=%d" % (st, B_))
+        html = edit_page(s, B_); release(s, B_)
+        check('no button on a %s article' % name, 'com_webganteprima&amp;view=link' not in html)
+        n0 = T.sql("SELECT COUNT(*) FROM jp_webganteprima_links").strip()
+        s.post(post, data={'task': 'link.generate', 'article_id': B_, 'days': 5, tok: '1'})
+        check('no link created for a %s article' % name, T.sql("SELECT COUNT(*) FROM jp_webganteprima_links").strip() == n0)
+    T.sql("UPDATE jp_content SET state=0 WHERE id=%d" % B_)
+    # links are revoked when the article goes to the trash from the list
+    t = T.new_token(); T.seed(B_, t)
+    lst = s.get(BASE + '/administrator/index.php?option=com_content&view=articles')
+    ltok = form_token(lst.text)
+    s.post(BASE + '/administrator/index.php?option=com_content&view=articles', data={'task': 'articles.trash', 'cid[]': B_, 'boxchecked': 1, ltok: '1'})
+    state = T.sql("SELECT state FROM jp_content WHERE id=%d" % B_).strip()
+    left = T.sql("SELECT COUNT(*) FROM jp_webganteprima_links WHERE article_id=%d" % B_).strip()
+    check('moving the article to the trash revokes its links', state == '-2' and left == '0', 'state %s links %s' % (state, left))
+    T.sql("UPDATE jp_content SET state=0 WHERE id=%d" % B_)
 
     # nobody logged in
     r = requests.get(BASE + '/administrator/index.php?option=com_webganteprima&view=link&tmpl=component&article_id=%d' % A, headers=H, allow_redirects=False)

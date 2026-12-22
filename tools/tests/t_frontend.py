@@ -139,6 +139,30 @@ def main():
     check('article published later: visible to everybody', s == 200 and 'Testo segreto B' in b)
     sql("UPDATE jp_content SET state=0 WHERE id=%d" % B)
 
+    # neighbours: Page Navigation must not name other drafts of the category
+    sql("UPDATE jp_content SET attribs='%s' WHERE id IN (%d,%d,%d,%d)" % ('{"show_item_navigation":"1"}', A, B, IDS['FUT'], IDS['PUB']))
+    try:
+        sql("DELETE FROM jp_webganteprima_links")
+        tn = new_token(); seed(A, tn)
+        s, h, b = get(url(A, tn))
+        check('preview page does not name other drafts (Page Navigation on)', s == 200 and 'Testo segreto A' in b and 'WGP bozza B' not in b and 'WGP programmato' not in b and 'pagenavigation' not in b, 'status %s' % s)
+    finally:
+        sql("UPDATE jp_content SET attribs='{}' WHERE id IN (%d,%d,%d,%d)" % (A, B, IDS['FUT'], IDS['PUB']))
+        sql("DELETE FROM jp_webganteprima_links")
+
+    # trashed (-2): refused. archived (2): visible, so no banner, no grant
+    sql("UPDATE jp_content SET state=-2 WHERE id=%d" % B)
+    tt = new_token(); seed(B, tt)
+    s, h, b = get(url(B, tt))
+    check('trashed article with a valid token: 404', s == 404 and 'Testo segreto B' not in b, 'status %s' % s)
+    sql("UPDATE jp_content SET state=0 WHERE id=%d" % B)
+    sql("UPDATE jp_content SET state=2 WHERE id=%d" % IDS['PUB'])
+    ta = new_token(); seed(IDS['PUB'], ta)
+    s, h, b = get(url(IDS['PUB'], ta))
+    check('archived article: normal page, no banner, no preview headers', s == 200 and 'wgp-banner' not in b and h.get('referrer-policy') != 'no-referrer')
+    sql("UPDATE jp_content SET state=1 WHERE id=%d" % IDS['PUB'])
+    sql("DELETE FROM jp_webganteprima_links")
+
     # stored value is a hash, never the token
     t6 = new_token(); seed(A, t6)
     stored = sql("SELECT GROUP_CONCAT(token_hash) FROM jp_webganteprima_links")

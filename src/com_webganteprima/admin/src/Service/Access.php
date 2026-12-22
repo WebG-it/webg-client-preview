@@ -55,14 +55,14 @@ final class Access
     }
 
     /**
-     * True when the article is visible to the public right now: Published, started and not ended.
-     * This is the single rule used to show the button, to create a link and to honour a token.
+     * True when the article is visible to the public right now: Published or Archived (the core shows both),
+     * started and not ended.
      */
     public static function isPubliclyVisible(object $article): bool
     {
         $now = Factory::getDate()->toSql();
 
-        if ((int) $article->state !== 1) {
+        if (!\in_array((int) $article->state, [1, 2], true)) {
             return false;
         }
 
@@ -75,6 +75,15 @@ final class Access
         }
 
         return true;
+    }
+
+    /**
+     * The single rule used to show the button, to create a link and to honour a token: the article is NOT visible to
+     * the public (Unpublished, or Published/Archived but not started or already ended) and is not in the Trash.
+     */
+    public static function canPreview(object $article): bool
+    {
+        return (int) $article->state !== -2 && !self::isPubliclyVisible($article);
     }
 
     /** Same rule the core applies to edit an article: core.edit, or core.edit.own on one's own article. */

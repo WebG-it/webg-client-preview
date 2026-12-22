@@ -56,7 +56,7 @@ class LinkController extends BaseController
 
         $article = $access->getArticle($articleId);
 
-        if ($article === null || Access::isPubliclyVisible($article)) {
+        if ($article === null || !Access::canPreview($article)) {
             $this->setMessage(Text::_('COM_WEBGANTEPRIMA_ERROR_ALREADY_VISIBLE'), 'warning');
             $this->back($articleId);
 

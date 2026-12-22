@@ -26,6 +26,7 @@ class HtmlView extends BaseHtmlView
     public array $links = [];
     public array $limits = [];
     public bool $visible = false;
+    public bool $trashed = false;
     public bool $publicAccess = true;
     public bool $categoryPublished = true;
     public ?array $newLink = null;
@@ -43,6 +44,7 @@ class HtmlView extends BaseHtmlView
 
         $this->article           = $access->getArticle($articleId);
         $this->visible           = Access::isPubliclyVisible($this->article);
+        $this->trashed           = (int) $this->article->state === -2;
         $this->limits            = Access::durations();
         $this->links             = (new LinkStore($db))->listForArticle($articleId);
         $this->publicAccess      = \in_array((int) $this->article->access, JoomlaAccess::getAuthorisedViewLevels(0), true);

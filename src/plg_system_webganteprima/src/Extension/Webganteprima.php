@@ -24,7 +24,10 @@ use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Event\Application\AfterRenderEvent;
 use Joomla\CMS\Event\Application\AfterRouteEvent;
 use Joomla\CMS\Event\Application\BeforeCompileHeadEvent;
+use Joomla\CMS\Event\Content\BeforeDisplayEvent;
+use Joomla\CMS\Event\Model\AfterChangeStateEvent;
 use Joomla\CMS\Event\Model\AfterDeleteEvent;
+use Joomla\CMS\Event\Model\AfterSaveEvent;
 use Joomla\CMS\Event\View\DisplayEvent;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
@@ -32,6 +35,7 @@ use Joomla\CMS\Plugin\CMSPlugin;
 use Joomla\CMS\Router\Route;
 use Joomla\CMS\Toolbar\Button\SeparatorButton;
 use Joomla\Database\DatabaseAwareTrait;
+use Joomla\Event\Priority;
 use Joomla\Event\SubscriberInterface;
 use WebG\Component\Webganteprima\Administrator\Service\Access;
 use WebG\Component\Webganteprima\Administrator\Service\LinkStore;
@@ -54,6 +58,11 @@ final class Webganteprima extends CMSPlugin implements SubscriberInterface
             'onAfterRender'         => 'onAfterRender',
             'onBeforeDisplay'       => 'onBeforeDisplay',
             'onContentAfterDelete'  => 'onContentAfterDelete',
+            'onContentAfterSave'    => 'onContentAfterSave',
+            'onContentChangeState'  => 'onContentChangeState',
+            // Before "Content - Page Navigation": with the right granted on this article it would list its neighbours,
+            // drafts included.
+            'onContentBeforeDisplay' => ['onContentBeforeDisplay', Priority::HIGH],
         ];
     }
 
@@ -101,8 +110,8 @@ final class Webganteprima extends CMSPlugin implements SubscriberInterface
 
         $article = (new Access($db))->getArticle($articleId);
 
-        // Already visible: the token is not needed, the article is served as for everybody.
-        if ($article === null || Access::isPubliclyVisible($article)) {
+        // Already visible (the token is not needed) or in the Trash: nothing is granted.
+        if ($article === null || !Access::canPreview($article)) {
             return;
         }
 
@@ -177,6 +186,50 @@ final class Webganteprima extends CMSPlugin implements SubscriberInterface
         }
     }
 
+    /** A preview shows ONE article: no previous/next links (they would name other drafts of the category). */
+    public function onContentBeforeDisplay(BeforeDisplayEvent $event): void
+    {
+        if ($this->grant === null || $event->getContext() !== 'com_content.article') {
+            return;
+        }
+
+        $event->getParams()->set('show_item_navigation', 0);
+
+        $item = $event->getItem();
+
+        if (isset($item->params) && $item->params instanceof \Joomla\Registry\Registry) {
+            $item->params->set('show_item_navigation', 0);
+        }
+    }
+
+    /** Article moved to the Trash from the list: its links are revoked. */
+    public function onContentChangeState(AfterChangeStateEvent $event): void
+    {
+        if ($event->getContext() !== 'com_content.article' || (int) $event->getValue() !== -2 || !$this->componentReady()) {
+            return;
+        }
+
+        $store = new LinkStore($this->getDatabase());
+
+        foreach ($event->getPks() as $pk) {
+            $store->revokeAllForArticle((int) $pk);
+        }
+    }
+
+    /** Article saved with the Trash state: its links are revoked. */
+    public function onContentAfterSave(AfterSaveEvent $event): void
+    {
+        if ($event->getContext() !== 'com_content.article' || !$this->componentReady()) {
+            return;
+        }
+
+        $item = $event->getItem();
+
+        if (!empty($item->id) && (int) ($item->state ?? 0) === -2) {
+            (new LinkStore($this->getDatabase()))->revokeAllForArticle((int) $item->id);
+        }
+    }
+
     /* ------------------------------------------------------------------ backend */
 
     /** Toolbar of the article edit screen: button between the accessibility check and the help. */
@@ -207,8 +260,8 @@ final class Webganteprima extends CMSPlugin implements SubscriberInterface
 
         $article = $access->getArticle($id);
 
-        // Same rule as the server: only for an article that is not visible to the public right now.
-        if ($article === null || Access::isPubliclyVisible($article)) {
+        // Same rule as the server: only for an article that is not visible to the public right now (and not trashed).
+        if ($article === null || !Access::canPreview($article)) {
             return;
         }
 

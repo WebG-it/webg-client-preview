@@ -14,12 +14,19 @@ accesso), `src/plg_system_webganteprima/src/` (servire l'anteprima), `Controller
 
 ## Cosa apre e cosa no
 - Solo `GET option=com_content&view=article&id=N` senza task, formato html, con `wgp` valido per N e articolo **non**
-  visibile al pubblico (stesso criterio del pulsante e della creazione: stato diverso da Pubblicato, inizio futuro o fine passata).
-  Articolo gia' visibile: il token si ignora e la pagina e' quella normale.
+  visibile al pubblico (stesso criterio del pulsante e della creazione, `Access::canPreview`: non Pubblicato, oppure
+  Pubblicato/Archiviato ma con inizio futuro o fine passata). Un articolo gia' visibile, **archiviato** compreso (per Joomla
+  e' visibile), ignora il token e la pagina e' quella normale. Un articolo **nel cestino** non si apre mai col token e al passaggio
+  nel cestino (da elenco o da salvataggio) i suoi link vengono revocati.
 - Meccanismo: per quella richiesta l'identita' dell'applicazione diventa `PreviewUser`, lo stesso utente (guest resta guest,
   stessi gruppi e livelli di accesso) con un solo diritto in piu': `core.edit.state` sull'asset `com_content.article.N`.
   E' il diritto che il modello articolo del core guarda per togliere il filtro "solo pubblicati"; qualsiasi altra azione o
   altro asset va al controllo normale. L'oggetto non viene salvato in sessione, nessun cookie, nessun login.
+- Page Navigation: col diritto concesso sull'articolo il plugin del core elencherebbe vicini e bozze della categoria. Il plugin di
+  sistema, su `onContentBeforeDisplay` con priorita' alta, mette `show_item_navigation=0` per quella richiesta (provato: la pagina
+  non nomina altre bozze). Gli altri punti del core che leggono `core.edit.state` guardano il componente o la categoria, non
+  l'articolo, quindi non sono toccati (elenchi, in evidenza, tag, mod_articles, associazioni). Elementi di navigazione/vicini di
+  YOOtheme: non verificabili nel codice qui, da provare su cardiolab con una bozza vicina nella stessa categoria.
 - Restano in vigore i controlli del core: categoria non pubblicata (404), livello di accesso (un articolo Registrato non si vede
   da guest, anche col token), lingua. Moduli, elenchi, correlati, ricerca, feed e sitemap non cambiano: usano le loro query.
 - Nessun parametro della richiesta sceglie altro contenuto: l'id arriva dal router del core, il token si confronta solo con quell'id.
@@ -32,14 +39,20 @@ rendono inutile il tentativo a caso; un limite di frequenza si puo' aggiungere i
 ## Pagina di anteprima
 `X-Robots-Tag` e meta robots `noindex, nofollow, noarchive`, `Referrer-Policy: no-referrer` (+ meta referrer),
 `Cache-Control: no-store`, `allowCache(false)`, cache di Joomla (conservativa/progressiva) spenta per la richiesta, plugin
-`pagecache` che esclude ogni URL con `wgp` dalla Page Cache (senza, un link revocato resterebbe servito dalla cache: provato),
+`pagecache` che esclude ogni URL con `wgp` dalla Page Cache. **Il plugin "Page Cache - WebG Anteprima clienti" deve restare
+attivo**: senza, con "System - Page Cache" acceso la pagina d'anteprima viene messa in cache (per Joomla l'utente resta un guest)
+e, dopo la revoca o la scadenza, lo stesso URL continuerebbe a mostrare l'articolo fino alla fine della cache (provato: `t_cache.py
+--without-pagecache-plugin` fallisce, col plugin passa). Il pacchetto lo attiva da solo all'installazione; non va spento,
+neanche se il sito non usa la Page Cache oggi (potrebbe accenderla domani),
 contatore visite non incrementato, banner con testo da file di lingua e data formattata, escapato.
 
 ## Backend
 - Creare e revocare: POST, token CSRF Joomla (`checkToken('post')`), diritto `core.edit` sull'articolo o `core.edit.own` sul proprio
   (stessa regola del core), articolo esistente e non visibile, durata limitata al massimo di opzione, al massimo 50 link attivi per articolo.
 - La revoca ha `id` del link e `article_id` insieme: non si revoca un link di un altro articolo.
-- Panoramica di tutti i link: `core.manage` sul componente. La finestra per articolo e' aperta a ogni utente del backend ma ogni azione controlla l'articolo.
+- Panoramica di tutti i link: `core.manage` sul componente, controllato dal dispatcher e di nuovo nella vista (non si raggiunge con
+  `task=link.display` o altri task). Saltano `core.manage` solo la finestra di un articolo e i task `link.generate` e `link.revoke`,
+  e ognuno controlla il diritto di modifica su quell'articolo.
 - Query con bind (`createQuery`, `ParameterType`), output con `htmlspecialchars`, nota del link filtrata (`getString`) e limitata a 190 caratteri.
 
 ## Limiti noti, da sapere

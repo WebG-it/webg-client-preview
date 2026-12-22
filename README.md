@@ -18,7 +18,7 @@ expiry date, no login. The page is the real article in the real template of the 
 |---|---|
 | `com_webganteprima` | Tables, options (default and maximum duration), the window and the overview of all links, ACL, CSRF |
 | `plg_system_webganteprima` | Serves the preview (frontend) and adds the toolbar button (backend) |
-| `plg_pagecache_webganteprima` | Tells "System - Page Cache" never to cache URLs with the preview parameter |
+| `plg_pagecache_webganteprima` | Tells "System - Page Cache" never to cache URLs with the preview parameter. **Keep it enabled**: without it a revoked or expired link would keep showing the article from the page cache |
 | `plg_task_webganteprima` | Optional scheduled task that deletes expired links |
 
 Requires Joomla 6 or later, PHP 8.3 or later. Tested on Joomla 6.2 with "Behaviour - Backward Compatibility" off.

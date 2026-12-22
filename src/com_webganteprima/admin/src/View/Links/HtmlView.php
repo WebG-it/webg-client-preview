@@ -10,6 +10,7 @@ namespace WebG\Component\Webganteprima\Administrator\View\Links;
 
 \defined('_JEXEC') or die;
 
+use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\View\HtmlView as BaseHtmlView;
@@ -28,6 +29,11 @@ class HtmlView extends BaseHtmlView
     {
         $user = Factory::getApplication()->getIdentity();
         $db   = Factory::getContainer()->get(DatabaseInterface::class);
+
+        // The overview shows every article's links: core.manage, whatever way the view was reached.
+        if (!$user->authorise('core.manage', 'com_webganteprima')) {
+            throw new NotAllowed(Text::_('JERROR_ALERTNOAUTHOR'), 403);
+        }
 
         $store = new LinkStore($db);
         $store->purgeExpired();

@@ -47,6 +47,12 @@ def main():
         # overview needs core.manage
         r = s.get(B.BASE + '/administrator/index.php?option=com_webganteprima&view=links')
         check('overview (all links) closed to a user without core.manage', 'WGP bozza' not in r.text)
+        for q in ('view=links', 'view=links&task=link.display', 'task=link.display', 'view=links&task=display'):
+            T.sql("DELETE FROM jp_webganteprima_links WHERE label='acl'")
+            T.sql("INSERT INTO jp_webganteprima_links (article_id,token_hash,label,created,created_by,expires) VALUES (%d,'%s','acl',UTC_TIMESTAMP(),1,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 1 DAY))" % (A, 'f' * 64))
+            r = s.get(B.BASE + '/administrator/index.php?option=com_webganteprima&' + q)
+            check('overview not reachable by %s' % q, 'WGP bozza A' not in r.text and 'COM_WEBGANTEPRIMA_COL' not in r.text and 'Expires' not in r.text, 'status %s' % r.status_code)
+        T.sql("DELETE FROM jp_webganteprima_links WHERE label='acl'")
         # revoke of a link of another article via own article id
         t = T.new_token(); T.seed(A, t)
         lid = T.sql("SELECT id FROM jp_webganteprima_links WHERE article_id=%d" % A).strip()

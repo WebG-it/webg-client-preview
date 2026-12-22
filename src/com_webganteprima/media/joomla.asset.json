@@ -8,7 +8,7 @@
         {
             "name": "com_webganteprima.copy",
             "type": "script",
-            "uri": "com_webganteprima/js/copy.min.js",
+            "uri": "com_webganteprima/js/copy.js",
             "attributes": {
                 "defer": true
             }
