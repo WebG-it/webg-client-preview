@@ -87,6 +87,11 @@ def main():
     r = s.get(win % A)
     check('window opens with default 15 days', r.status_code == 200 and re.search(r'name="days"[^>]*value="15"', r.text) is not None, 'status %s' % r.status_code)
     tok = form_token(r.text)
+    m = re.search(r'<script src="(/media/com_webganteprima/js/copy\.js[^"]*)"', r.text)
+    check('the window loads copy.js (the script of the Copy buttons)', m is not None)
+    if m:
+        js = requests.get(BASE + m.group(1), headers=H)
+        check('copy.js is served (200, javascript)', js.status_code == 200 and 'data-wgp-reveal' in js.text)
 
     post = BASE + '/administrator/index.php?option=com_webganteprima&tmpl=component'
     # generate without CSRF token
@@ -100,7 +105,7 @@ def main():
     row = T.sql("SELECT TIMESTAMPDIFF(DAY,UTC_TIMESTAMP(),expires), label, LENGTH(token_hash) FROM jp_webganteprima_links WHERE %s" % T.SC).split()
     check('expiry is 7 days, hash is 64 chars', row[:1] == ['6'] or row[:1] == ['7'], str(row))
     r2 = s.get(win % A)
-    check('link is not shown again after leaving the window', 'wgp-new-link' not in r2.text and 'wgp=' not in r2.text)
+    check('link is not shown again after leaving the window', 'wgp-new-link' not in r2.text and not re.search(r'wgp=[A-Za-z0-9_-]{43}', r2.text))
     check('label is filtered and escaped in the list', '<i>' not in r2.text and 'Cliente &quot;x&quot; &amp; y' in r2.text)
     # the link works publicly
     path = urllib.parse.urlsplit(link)

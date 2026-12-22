@@ -67,16 +67,18 @@ final class LinkStore
 
         $token   = self::generateToken();
         $hash    = self::hash($token);
+        $enc     = TokenVault::encrypt($articleId, $token);
         $created = Factory::getDate()->toSql();
         $expires = Factory::getDate('+' . max(1, $days) . ' days')->toSql();
         $label   = mb_substr(trim($label), 0, 190);
 
         $query = $this->db->createQuery()
             ->insert($this->db->quoteName('#__webganteprima_links'))
-            ->columns($this->db->quoteName(['article_id', 'token_hash', 'label', 'created', 'created_by', 'expires']))
-            ->values(':article, :hash, :label, :created, :user, :expires')
+            ->columns($this->db->quoteName(['article_id', 'token_hash', 'token_enc', 'label', 'created', 'created_by', 'expires']))
+            ->values(':article, :hash, :enc, :label, :created, :user, :expires')
             ->bind(':article', $articleId, ParameterType::INTEGER)
             ->bind(':hash', $hash)
+            ->bind(':enc', $enc, ParameterType::STRING)
             ->bind(':label', $label)
             ->bind(':created', $created)
             ->bind(':user', $userId, ParameterType::INTEGER)
@@ -116,6 +118,65 @@ final class LinkStore
         return $row;
     }
 
+    /**
+     * "Recover a link already sent" (links made by 0.1.0 have no encrypted copy): whoever holds the token proves the link is
+     * theirs. The row is found by the SHA-256 of what was pasted AND the article; if it has no copy yet, one is stored.
+     * Returns true when the link exists and can now be copied again; false (always the same answer) otherwise.
+     */
+    public function recover(int $articleId, string $pasted): bool
+    {
+        $token = self::extractToken($pasted);
+
+        if ($token === null) {
+            return false;
+        }
+
+        $row = $this->findValid($articleId, $token);
+
+        if ($row === null) {
+            return false;
+        }
+
+        $enc = TokenVault::encrypt($articleId, $token);
+
+        if ($enc === null) {
+            return false;
+        }
+
+        $query = $this->db->createQuery()
+            ->update($this->db->quoteName('#__webganteprima_links'))
+            ->set($this->db->quoteName('token_enc') . ' = :enc')
+            ->where($this->db->quoteName('id') . ' = :id')
+            ->where($this->db->quoteName('article_id') . ' = :article')
+            ->bind(':enc', $enc)
+            ->bind(':id', $row->id, ParameterType::INTEGER)
+            ->bind(':article', $articleId, ParameterType::INTEGER);
+        $this->db->setQuery($query)->execute();
+
+        return true;
+    }
+
+    /** The token from a pasted full URL (query parameter wgp) or from the bare token; null when it is neither. */
+    public static function extractToken(string $pasted): ?string
+    {
+        $pasted = trim($pasted);
+
+        if (self::isWellFormed($pasted)) {
+            return $pasted;
+        }
+
+        $query = parse_url($pasted, PHP_URL_QUERY);
+
+        if (!\is_string($query)) {
+            return null;
+        }
+
+        parse_str(str_replace('&amp;', '&', $query), $params);
+        $value = $params[self::PARAM] ?? null;
+
+        return (\is_string($value) && self::isWellFormed($value)) ? $value : null;
+    }
+
     public function touch(int $id): void
     {
         $now   = Factory::getDate()->toSql();
@@ -135,6 +196,7 @@ final class LinkStore
         $now   = Factory::getDate()->toSql();
         $query = $this->db->createQuery()
             ->select($this->db->quoteName(['id', 'label', 'created', 'created_by', 'expires', 'last_used', 'uses']))
+            ->select('(' . $this->db->quoteName('token_enc') . ' IS NOT NULL) AS ' . $this->db->quoteName('copyable'))
             ->from($this->db->quoteName('#__webganteprima_links'))
             ->where($this->db->quoteName('article_id') . ' = :article')
             ->where($this->db->quoteName('expires') . ' > :now')
@@ -143,6 +205,27 @@ final class LinkStore
             ->bind(':now', $now);
 
         return $this->db->setQuery($query)->loadObjectList() ?: [];
+    }
+
+    /**
+     * The encrypted copy of one ACTIVE link, looked up by the pair (link id, article id). Null when the pair does not
+     * match, the link expired, or it was created without a copy (0.1.0). The ciphertext is never sent to a browser.
+     */
+    public function getEncrypted(int $linkId, int $articleId): ?object
+    {
+        $now   = Factory::getDate()->toSql();
+        $query = $this->db->createQuery()
+            ->select($this->db->quoteName(['id', 'article_id', 'token_hash', 'token_enc']))
+            ->from($this->db->quoteName('#__webganteprima_links'))
+            ->where($this->db->quoteName('id') . ' = :id')
+            ->where($this->db->quoteName('article_id') . ' = :article')
+            ->where($this->db->quoteName('expires') . ' > :now')
+            ->where($this->db->quoteName('token_enc') . ' IS NOT NULL')
+            ->bind(':id', $linkId, ParameterType::INTEGER)
+            ->bind(':article', $articleId, ParameterType::INTEGER)
+            ->bind(':now', $now);
+
+        return $this->db->setQuery($query, 0, 1)->loadObject() ?: null;
     }
 
     /** Active links of all articles, with the article title. */

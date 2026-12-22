@@ -2,6 +2,7 @@ CREATE TABLE IF NOT EXISTS `#__webganteprima_links` (
   `id` int unsigned NOT NULL AUTO_INCREMENT,
   `article_id` int unsigned NOT NULL,
   `token_hash` char(64) NOT NULL,
+  `token_enc` varchar(255) DEFAULT NULL,
   `label` varchar(190) NOT NULL DEFAULT '',
   `created` datetime NOT NULL,
   `created_by` int unsigned NOT NULL DEFAULT 0,

@@ -32,6 +32,10 @@ python3 tools/tests/t_frontend.py     # public side
 python3 tools/tests/t_backend.py      # toolbar, window, generate, revoke, CSRF (WGP_USER, WGP_PASS)
 python3 tools/tests/t_acl.py          # user without edit rights
 python3 tools/tests/t_cache.py        # page cache + conservative/progressive cache
+python3 tools/tests/t_reveal.py       # Copy link again, recover a link already sent, missing key
+python3 tools/tests/t_copy.py         # the copy buttons in a real Chromium (Playwright)
+python3 tools/tests/t_upgrade.py      # upgrade from the tag v0.1.0 with links already sent
+python3 tools/tests/t_stress.py 30    # concurrent preview requests while the lazy purge runs
 python3 tools/jed_check.py            # official JED Checker rules -> docs/jed-<version>-J6.md
 ```
 

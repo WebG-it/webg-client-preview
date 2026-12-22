@@ -81,6 +81,23 @@ def main():
     hits = sql("SELECT hits FROM jp_content WHERE id=%d" % A).strip()
     check('valid token: article hit counter untouched by the preview', hits == hits_before, '%s -> %s' % (hits_before, hits))
 
+    # the address with the token is not copied into the metadata meant for others (og:url, twitter:url, JSON-LD url)
+    orig = sql("SELECT introtext FROM jp_content WHERE id=%d" % A).rstrip('\n')
+    tm = new_token(); seed(A, tm)
+    inj = ('<meta property="og:url" content="https://example.test/x?wgp=%(t)s"><meta name="twitter:url" content="https://example.test/x?a=1&amp;wgp=%(t)s">'
+           '<script type="application/ld+json">{"@type":"Article","url":"https:\\/\\/example.test\\/x?wgp=%(t)s","mainEntityOfPage":{"@id":"https://example.test/x?b=2\\u0026wgp=%(t)s"}}</script><p>Testo segreto A</p>') % {'t': tm}
+    sql("UPDATE jp_content SET introtext='%s' WHERE id=%d" % (inj.replace("\\", "\\\\").replace("'", "''"), A))
+    try:
+        s, h, b = get(url(A, tm))
+        metas = re.findall(r'<meta[^>]*(?:og:url|twitter:url)[^>]*>', b)
+        ld = [x for x in re.findall(r'<script[^>]*application/ld\+json[^>]*>.*?</script>', b, re.S) if 'example.test' in x]
+        check('og:url and twitter:url are present and carry no token', len(metas) == 2 and all('wgp=' not in m for m in metas) and 'example.test/x' in metas[0], str(len(metas)))
+        check('JSON-LD urls (plain and escaped) carry no token', len(ld) == 1 and 'wgp=' not in ld[0] and 'example.test' in ld[0] and 'b=2' in ld[0], ld[0][:120] if ld else 'no ld+json')
+        check('the page itself still works', s == 200 and 'wgp-banner' in b)
+    finally:
+        sql("UPDATE jp_content SET introtext='%s' WHERE id=%d" % (orig.replace("\\", "\\\\").replace("'", "''"), A))
+        sql("DELETE FROM jp_webganteprima_links WHERE %s" % SC)
+
     # the token does not open other content
     s, h, b = get(url(B, t))
     check('token of A on article B: 404, same as standard', s == 404 and 'Testo segreto B' not in b and s == get(url(B))[0])

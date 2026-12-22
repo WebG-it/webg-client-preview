@@ -15,10 +15,12 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\BaseController;
 use Joomla\CMS\Router\Route;
+use Joomla\CMS\Session\Session;
 use Joomla\Database\DatabaseInterface;
 use WebG\Component\Webganteprima\Administrator\Service\Access;
 use WebG\Component\Webganteprima\Administrator\Service\LinkHelper;
 use WebG\Component\Webganteprima\Administrator\Service\LinkStore;
+use WebG\Component\Webganteprima\Administrator\Service\TokenVault;
 
 /** Create and revoke the preview links of ONE article. Every task: POST, form token, edit right on the article. */
 class LinkController extends BaseController
@@ -99,6 +101,82 @@ class LinkController extends BaseController
         }
 
         $this->back($articleId);
+    }
+
+    /** "Recover a link already sent": paste the URL (or the token) of a link made before copies were kept. */
+    public function recover(): void
+    {
+        [$articleId, , $store] = $this->gate();
+
+        $pasted = (string) $this->app->getInput()->post->get('pasted', '', 'raw');
+
+        if (\strlen($pasted) <= 4096 && $store->recover($articleId, $pasted)) {
+            $this->setMessage(Text::_('COM_WEBGANTEPRIMA_RECOVER_OK'));
+        } else {
+            // One answer for every failure: not a link, wrong article, expired, revoked, no key.
+            $this->setMessage(Text::_('COM_WEBGANTEPRIMA_RECOVER_FAILED'), 'warning');
+        }
+
+        $this->back($articleId);
+    }
+
+    /**
+     * "Copy link" in the list: the plain link, only to a backend user who may edit THAT article, by POST with the form
+     * token, for the pair (link, article). JSON answer; the link is never written in the HTML of the list.
+     */
+    public function reveal(): void
+    {
+        $fail = function (int $code, string $key): void {
+            $this->json($code, ['error' => Text::_($key)]);
+        };
+
+        $input = $this->app->getInput();
+
+        if ($input->getMethod() !== 'POST' || !Session::checkToken('post')) {
+            $fail(403, 'JINVALID_TOKEN_NOTICE');
+
+            return;
+        }
+
+        $db        = Factory::getContainer()->get(DatabaseInterface::class);
+        $access    = new Access($db);
+        $articleId = $input->post->getInt('article_id', 0);
+        $linkId    = $input->post->getInt('link_id', 0);
+
+        if (!$access->canEditArticle($this->app->getIdentity(), $articleId)) {
+            $fail(403, 'JERROR_ALERTNOAUTHOR');
+
+            return;
+        }
+
+        $row = (new LinkStore($db))->getEncrypted($linkId, $articleId);
+
+        if ($row === null) {
+            $fail(404, 'COM_WEBGANTEPRIMA_REVEAL_NOT_FOUND');
+
+            return;
+        }
+
+        $token   = TokenVault::decrypt($articleId, $row->token_enc, $row->token_hash);
+        $article = $access->getArticle($articleId);
+
+        if ($token === null || $article === null) {
+            $fail(410, 'COM_WEBGANTEPRIMA_REVEAL_FAILED');
+
+            return;
+        }
+
+        $this->json(200, ['url' => LinkHelper::build($article, $token)]);
+    }
+
+    private function json(int $code, array $data): void
+    {
+        $this->app->setHeader('status', (string) $code, true);
+        $this->app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
+        $this->app->setHeader('Cache-Control', 'no-store, no-cache, private', true);
+        $this->app->sendHeaders();
+        echo json_encode($data, JSON_UNESCAPED_SLASHES);
+        $this->app->close();
     }
 
     /** Overview screen: revoke any link (needs core.manage, enforced by the dispatcher on view=links). */

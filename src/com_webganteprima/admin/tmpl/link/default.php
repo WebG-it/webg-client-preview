@@ -17,6 +17,8 @@ use Joomla\CMS\Router\Route;
 $article = $this->article;
 $action  = Route::_('index.php?option=com_webganteprima&tmpl=component', false);
 $fmt     = Text::_('DATE_FORMAT_LC5');
+$revealUrl = Route::_('index.php?option=com_webganteprima&tmpl=component', false);
+$csrf      = \Joomla\CMS\Session\Session::getFormToken();
 ?>
 <div class="container-fluid p-3">
     <h1 class="h4"><?php echo Text::_('COM_WEBGANTEPRIMA_LINK_TITLE'); ?></h1>
@@ -44,7 +46,8 @@ $fmt     = Text::_('DATE_FORMAT_LC5');
                         <input type="text" id="wgp-new-link" class="form-control" readonly
                                value="<?php echo htmlspecialchars((string) $this->newLink['url'], ENT_QUOTES, 'UTF-8'); ?>">
                         <button type="button" class="btn btn-success" data-wgp-copy="wgp-new-link"
-                                data-wgp-done="<?php echo htmlspecialchars(Text::_('COM_WEBGANTEPRIMA_COPIED'), ENT_QUOTES, 'UTF-8'); ?>">
+                                data-wgp-done="<?php echo htmlspecialchars(Text::_('COM_WEBGANTEPRIMA_COPIED'), ENT_QUOTES, 'UTF-8'); ?>"
+                                data-wgp-fail="<?php echo htmlspecialchars(Text::_('COM_WEBGANTEPRIMA_COPY_MANUAL'), ENT_QUOTES, 'UTF-8'); ?>">
                             <?php echo Text::_('COM_WEBGANTEPRIMA_COPY'); ?>
                         </button>
                     </div>
@@ -78,6 +81,21 @@ $fmt     = Text::_('DATE_FORMAT_LC5');
     <?php endif; ?>
 
     <h2 class="h5"><?php echo Text::_('COM_WEBGANTEPRIMA_ACTIVE_LINKS'); ?></h2>
+    <details class="mb-3">
+        <summary><?php echo Text::_('COM_WEBGANTEPRIMA_RECOVER'); ?></summary>
+        <form action="<?php echo $action; ?>" method="post" class="mt-2">
+            <input type="hidden" name="task" value="link.recover">
+            <input type="hidden" name="article_id" value="<?php echo (int) $article->id; ?>">
+            <div class="input-group">
+                <input type="text" name="pasted" class="form-control" required maxlength="4096" autocomplete="off"
+                       placeholder="<?php echo htmlspecialchars(Text::_('COM_WEBGANTEPRIMA_RECOVER_HINT'), ENT_QUOTES, 'UTF-8'); ?>"
+                       aria-label="<?php echo htmlspecialchars(Text::_('COM_WEBGANTEPRIMA_RECOVER'), ENT_QUOTES, 'UTF-8'); ?>">
+                <button type="submit" class="btn btn-outline-primary"><?php echo Text::_('COM_WEBGANTEPRIMA_RECOVER_BUTTON'); ?></button>
+            </div>
+            <div class="form-text"><?php echo Text::_('COM_WEBGANTEPRIMA_RECOVER_HELP'); ?></div>
+            <?php echo HTMLHelper::_('form.token'); ?>
+        </form>
+    </details>
     <?php if (!$this->links) : ?>
         <p class="text-muted"><?php echo Text::_('COM_WEBGANTEPRIMA_NO_LINKS'); ?></p>
     <?php else : ?>
@@ -89,6 +107,7 @@ $fmt     = Text::_('DATE_FORMAT_LC5');
                         <th><?php echo Text::_('COM_WEBGANTEPRIMA_COL_CREATED'); ?></th>
                         <th><?php echo Text::_('COM_WEBGANTEPRIMA_COL_EXPIRES'); ?></th>
                         <th><?php echo Text::_('COM_WEBGANTEPRIMA_COL_LAST_USED'); ?></th>
+                        <th></th>
                         <th></th>
                     </tr>
                 </thead>
@@ -106,6 +125,25 @@ $fmt     = Text::_('DATE_FORMAT_LC5');
                             <?php endif; ?>
                         </td>
                         <td class="text-end">
+                            <?php if ($link->copyable && $this->keyAvailable) : ?>
+                                <button type="button" class="btn btn-sm btn-outline-primary"
+                                        data-wgp-reveal="1"
+                                        data-wgp-action="<?php echo htmlspecialchars($revealUrl, ENT_QUOTES, 'UTF-8'); ?>"
+                                        data-wgp-article="<?php echo (int) $article->id; ?>"
+                                        data-wgp-link="<?php echo (int) $link->id; ?>"
+                                        data-wgp-csrf="<?php echo htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8'); ?>"
+                                        data-wgp-done="<?php echo htmlspecialchars(Text::_('COM_WEBGANTEPRIMA_COPIED'), ENT_QUOTES, 'UTF-8'); ?>"
+                                        data-wgp-fail="<?php echo htmlspecialchars(Text::_('COM_WEBGANTEPRIMA_COPY_MANUAL'), ENT_QUOTES, 'UTF-8'); ?>"
+                                        data-wgp-err="<?php echo htmlspecialchars(Text::_('COM_WEBGANTEPRIMA_COPY_AGAIN_ERROR'), ENT_QUOTES, 'UTF-8'); ?>">
+                                    <?php echo Text::_('COM_WEBGANTEPRIMA_COPY_AGAIN'); ?>
+                                </button>
+                            <?php else : ?>
+                                <span title="<?php echo htmlspecialchars(Text::_($link->copyable ? 'COM_WEBGANTEPRIMA_COPY_AGAIN_NOKEY' : 'COM_WEBGANTEPRIMA_COPY_AGAIN_OLD'), ENT_QUOTES, 'UTF-8'); ?>">
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" disabled><?php echo Text::_('COM_WEBGANTEPRIMA_COPY_AGAIN'); ?></button>
+                                </span>
+                            <?php endif; ?>
+                        </td>
+                        <td class="text-end">
                             <form action="<?php echo $action; ?>" method="post" class="d-inline">
                                 <input type="hidden" name="task" value="link.revoke">
                                 <input type="hidden" name="article_id" value="<?php echo (int) $article->id; ?>">
@@ -119,6 +157,7 @@ $fmt     = Text::_('DATE_FORMAT_LC5');
                 </tbody>
             </table>
         </div>
+        <input type="text" id="wgp-reveal-field" class="form-control mb-2 d-none" readonly aria-label="<?php echo htmlspecialchars(Text::_('COM_WEBGANTEPRIMA_NEW_LINK'), ENT_QUOTES, 'UTF-8'); ?>">
         <p class="small text-muted"><?php echo Text::_('COM_WEBGANTEPRIMA_NO_RECOVER'); ?></p>
     <?php endif; ?>
 </div>

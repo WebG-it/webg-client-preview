@@ -18,6 +18,7 @@ use Joomla\CMS\MVC\View\HtmlView as BaseHtmlView;
 use Joomla\Database\DatabaseInterface;
 use WebG\Component\Webganteprima\Administrator\Service\Access;
 use WebG\Component\Webganteprima\Administrator\Service\LinkStore;
+use WebG\Component\Webganteprima\Administrator\Service\TokenVault;
 
 /** The window opened from the article toolbar. */
 class HtmlView extends BaseHtmlView
@@ -30,6 +31,7 @@ class HtmlView extends BaseHtmlView
     public bool $publicAccess = true;
     public bool $categoryPublished = true;
     public ?array $newLink = null;
+    public bool $keyAvailable = false;
 
     public function display($tpl = null): void
     {
@@ -50,10 +52,13 @@ class HtmlView extends BaseHtmlView
         $this->publicAccess      = \in_array((int) $this->article->access, JoomlaAccess::getAuthorisedViewLevels(0), true);
         $this->categoryPublished = (int) $this->article->cat_published > 0;
 
+        $this->keyAvailable = TokenVault::available();
+
         $key           = 'com_webganteprima.newlink.' . $articleId;
         $this->newLink = $app->getUserState($key) ?: null;
         $app->setUserState($key, null);
 
+        // media/com_webganteprima/js/copy.js, registered in media/com_webganteprima/joomla.asset.json
         $this->getDocument()->getWebAssetManager()->useScript('com_webganteprima.copy');
 
         parent::display($tpl);

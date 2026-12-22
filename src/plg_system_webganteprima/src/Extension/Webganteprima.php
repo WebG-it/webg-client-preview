@@ -169,7 +169,44 @@ final class Webganteprima extends CMSPlugin implements SubscriberInterface
         $html  = '<div id="wgp-banner" role="status" style="' . $style . '">'
             . htmlspecialchars($text, ENT_QUOTES, 'UTF-8') . '</div>';
 
-        $app->setBody(substr($body, 0, $pos) . $html . substr($body, $pos));
+        $body = $this->stripTokenFromMetadata(substr($body, 0, $pos) . $html . substr($body, $pos));
+
+        $app->setBody($body);
+    }
+
+    /**
+     * The page address with the token is the visitor's own; copies of it written in the page metadata (og:url, twitter:url,
+     * the "url" of the JSON-LD of an SEO extension) are meant for others, so the parameter is taken out of those places only.
+     * The form actions and the return addresses of the page itself stay as they are.
+     */
+    private function stripTokenFromMetadata(string $body): string
+    {
+        $body = preg_replace_callback(
+            '#<meta\b[^>]*\b(?:property|name)\s*=\s*["\'](?:og:url|twitter:url)["\'][^>]*>#i',
+            fn (array $m): string => self::stripToken($m[0]),
+            $body
+        ) ?? $body;
+
+        return preg_replace_callback(
+            '#<script\b[^>]*\btype\s*=\s*["\']application/ld\+json["\'][^>]*>.*?</script>#is',
+            fn (array $m): string => self::stripToken($m[0]),
+            $body
+        ) ?? $body;
+    }
+
+    /** Remove "wgp=<token>" from the query string forms found in a piece of HTML or JSON. */
+    public static function stripToken(string $text): string
+    {
+        $t   = LinkStore::PARAM . '=[A-Za-z0-9_-]{43}';
+        $sep = '(?:&amp;|&|\\\\u0026|%26)';
+
+        // &wgp=..., any separator written as & , &amp; , \u0026
+        $text = preg_replace('#' . $sep . $t . '#', '', $text) ?? $text;
+        // ?wgp=..&other  ->  ?other
+        $text = preg_replace('#\?' . $t . $sep . '#', '?', $text) ?? $text;
+
+        // ?wgp=.. alone
+        return preg_replace('#\?' . $t . '#', '', $text) ?? $text;
     }
 
     /** Article deleted: its links go with it. */

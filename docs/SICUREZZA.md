@@ -1,4 +1,4 @@
-# Sicurezza di WebG Anteprima clienti (0.1.0)
+# Sicurezza di WebG Anteprima clienti (0.1.1)
 
 Documento per la revisione di sicurezza. Il codice e' piccolo: `src/com_webganteprima/admin/src/Service/` (token,
 accesso), `src/plg_system_webganteprima/src/` (servire l'anteprima), `Controller/LinkController.php` (creare e revocare).
@@ -6,11 +6,35 @@ accesso), `src/plg_system_webganteprima/src/` (servire l'anteprima), `Controller
 ## Token
 - 32 byte da `random_bytes()`, base64url, 43 caratteri. Non e' firmato: non si usa il segreto di Joomla, quindi niente
   da ruotare e niente che il revert della PR core 48030 (token firmati col segreto del sito) possa riproporre.
-- Nel database solo `sha256(token)` (colonna unica). Il token intero si vede una volta sola, subito dopo la creazione
-  (passa dallo stato utente di sessione sul server, mai da URL). Non e' recuperabile: per ritirarlo si revoca.
+- Nel database `sha256(token)` (colonna unica, e' l'unica cosa che usa la ricerca di un visitatore) e, dalla 0.1.1, una copia
+  **cifrata** del token (vedi "Copia cifrata" qui sotto). Il token in chiaro non e' mai nel database. Alla creazione passa dallo
+  stato utente di sessione sul server, mai da URL.
 - Legato a un articolo: la ricerca ha sempre insieme `token_hash`, `article_id`, `expires > now` (bind, ora del server in UTC);
   poi `hash_equals` sull'impronta. Scadenza e revoca (cancellazione della riga) valgono alla richiesta successiva.
 - Formato verificato (`^[A-Za-z0-9_-]{43}$`) prima di toccare il database: un array o una stringa diversa si ignora.
+
+## Copia cifrata, per il pulsante "Copia link" (0.1.1)
+Richiesta di Marco: poter ricopiare un link gia' generato. Il compromesso, detto chiaro: prima del 0.1.1 chi leggeva il database
+(o un suo backup) non poteva usare nessun link; adesso puo' farlo **solo se ha anche il file della chiave**.
+- Cifratura: libsodium `sodium_crypto_secretbox`, nonce casuale di 24 byte per riga, in `token_enc` (base64 di nonce e testo cifrato).
+  Il testo in chiaro e' `<id articolo>|<token>`: una colonna spostata su un'altra riga o articolo non si apre; dopo l'apertura si
+  controlla anche che lo sha256 sia quello della riga.
+- Chiave: 32 byte casuali, **non** il segreto di Joomla e non nel database, in `administrator/components/com_webganteprima/key.php`
+  (file PHP che esce subito fuori da Joomla, permessi 0600). Creata dallo script del pacchetto all'installazione e all'aggiornamento
+  solo se manca; non e' nel manifest, quindi aggiornamenti e reinstallazioni non la toccano ne' la cancellano. Letta come testo (non
+  `include`: nessuna copia in opcache puo' servire una chiave vecchia dopo una sostituzione). Se il file manca se ne crea una nuova:
+  i link vecchi restano validi per i visitatori, ma non si ricopiano piu' (risposta 410).
+- Chi ha database **e** file system insieme (un backup completo del sito, per esempio) puo' decifrare i link attivi. Si consiglia di
+  escludere `key.php` dai backup del sito, o di tenerne i backup separati dal database. Se il server si compromette del tutto, la
+  chiave e' li': il limite e' quello di qualunque chiave tenuta dal sito, ed e' la ragione per cui i link hanno scadenza e revoca.
+- Il link in chiaro non e' mai scritto nell'HTML della lista: la ricopia e' una POST con token CSRF, permesso `core.edit` o
+  `core.edit.own` su quell'articolo, legata alla coppia link e articolo (altrimenti 403 o 404), risposta JSON `no-store`.
+- I link creati con la 0.1.0 non hanno la copia (Copia disattivato con la spiegazione): per ricopiarli c'e' "Recupera un link gia'
+  inviato", dove si incolla l'URL intero o il solo codice. Il server calcola lo sha256, cerca la riga **attiva di quell'articolo** e,
+  se c'e', salva la copia cifrata; per ogni altro caso la risposta e' la stessa frase generica. Chi possiede il token dimostra che il
+  link e' suo, quindi non si indebolisce niente (stesse regole della ricopia: POST, CSRF, diritto sull'articolo).
+- Aggiornamento dalla 0.1.0: nessuna riga cancellata o cambiata, `token_hash`, `expires` e `article_id` intatti, stessi URL e
+  stesso parametro `wgp` (provato con sei link creati dalla 0.1.0, `t_upgrade.py`).
 
 ## Cosa apre e cosa no
 - Solo `GET option=com_content&view=article&id=N` senza task, formato html, con `wgp` valido per N e articolo **non**
@@ -44,7 +68,9 @@ attivo**: senza, con "System - Page Cache" acceso la pagina d'anteprima viene me
 e, dopo la revoca o la scadenza, lo stesso URL continuerebbe a mostrare l'articolo fino alla fine della cache (provato: `t_cache.py
 --without-pagecache-plugin` fallisce, col plugin passa). Il pacchetto lo attiva da solo all'installazione; non va spento,
 neanche se il sito non usa la Page Cache oggi (potrebbe accenderla domani),
-contatore visite non incrementato, banner con testo da file di lingua e data formattata, escapato.
+contatore visite non incrementato; nei metadati della pagina (`og:url`, `twitter:url`, e i `url` del JSON-LD di un'estensione SEO,
+anche con `\u0026` e barre escapate) il parametro `wgp` viene tolto, perche' quelle copie sono pensate per altri (resta nei form della
+pagina stessa); banner con testo da file di lingua e data formattata, escapato.
 
 ## Backend
 - Creare e revocare: POST, token CSRF Joomla (`checkToken('post')`), diritto `core.edit` sull'articolo o `core.edit.own` sul proprio
@@ -54,6 +80,11 @@ contatore visite non incrementato, banner con testo da file di lingua e data for
   `task=link.display` o altri task). Saltano `core.manage` solo la finestra di un articolo e i task `link.generate` e `link.revoke`,
   e ognuno controlla il diritto di modifica su quell'articolo.
 - Query con bind (`createQuery`, `ParameterType`), output con `htmlspecialchars`, nota del link filtrata (`getString`) e limitata a 190 caratteri.
+
+## Un difetto della 0.1.0, trovato il 22-12-2026
+Il pulsante "Copia" non faceva niente: lo script non veniva caricato, perche' l'asset puntava a `com_webganteprima/js/copy.js` mentre
+Joomla aggiunge da solo la cartella `js/` (l'URI giusto e' `com_webganteprima/copy.js`) e, per un asset non risolto, non scrive niente
+e non da errore. Ora lo prova un browser vero (`t_copy.py`, Chromium) aprendo la finestra dalla barra dell'articolo.
 
 ## Limiti noti, da sapere
 - Il token e' nell'URL: finisce nei log del server e, se il sito ha Analytics o Umami, nel report della pagina visitata dal cliente.

@@ -7,6 +7,8 @@
  *
  * On a NEW install the plugins of the package are switched on (Joomla installs plugins disabled).
  * An update never touches the enabled state: a site that switched one off keeps it off.
+ * Install and update create the key of the "Copy link" button (32 random bytes, a PHP file of the component folder that
+ * the manifest does not list) ONLY if it does not exist: an existing key is never replaced.
  */
 
 \defined('_JEXEC') or die;
@@ -39,6 +41,10 @@ return new class () implements InstallerScriptInterface {
 
     public function postflight(string $type, InstallerAdapter $adapter): bool
     {
+        if ($type === 'install' || $type === 'update') {
+            $this->ensureKey();
+        }
+
         if ($type !== 'install') {
             return true;
         }
@@ -63,5 +69,30 @@ return new class () implements InstallerScriptInterface {
         }
 
         return true;
+    }
+
+    private function ensureKey(): void
+    {
+        try {
+            $dir  = JPATH_ADMINISTRATOR . '/components/com_webganteprima';
+            $file = $dir . '/key.php';
+
+            if (is_file($file) || !is_dir($dir) || !\function_exists('random_bytes')) {
+                return;
+            }
+
+            $code = "<?php\n\\defined('_JEXEC') or die;\n\nreturn '" . base64_encode(random_bytes(32)) . "';\n";
+            $tmp  = $file . '.' . bin2hex(random_bytes(4)) . '.tmp';
+
+            if (@file_put_contents($tmp, $code, LOCK_EX) !== false) {
+                @chmod($tmp, 0600);
+
+                if (is_file($file) || !@rename($tmp, $file)) {
+                    @unlink($tmp);
+                }
+            }
+        } catch (\Throwable $e) {
+            // Non-fatal: the key is created at the first link if it can be.
+        }
     }
 };

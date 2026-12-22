@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.1, 22-12-2026 (pacchetto e componente): Copia funziona anche nella finestra, Copia link dalla lista
+
+**Correzione.** Il pulsante "Copia" del link non copiava nella finestra della barra dell'articolo: lo script non veniva caricato (asset con percorso sbagliato). Ora funziona anche nella finestra: copia dentro il clic con una copia sincrona e, solo se non riesce, con l'API Appunti del browser; dice "Copiato" solo se la copia e' riuscita, altrimenti seleziona il link e scrive "Premi Ctrl+C". Provato in un Chromium vero, aprendo la finestra dalla barra.
+
+**Novita'.**
+1. **Copia link nella lista dei link attivi**: si puo' ricopiare un link gia' generato. Il token e' conservato cifrato (libsodium, nonce per riga) con una chiave a parte, in un file del componente che non e' nel database ne' nel manifest e che aggiornamenti e reinstallazioni non toccano. La ricopia e' una richiesta protetta (POST, token CSRF, diritto sull'articolo): il link non e' mai scritto nell'HTML della lista.
+2. **Recupera un link gia' inviato**: i link creati con la 0.1.0 non hanno la copia cifrata; incollando il link che era stato inviato (o solo il codice) diventano ricopiabili.
+3. **Metadati**: nella pagina d'anteprima `og:url`, `twitter:url` e gli `url` del JSON-LD non portano piu' il token.
+4. **Retrocompatibilita'**: i link della 0.1.0 continuano a funzionare con lo stesso URL fino alla scadenza; nessuna riga viene cancellata o modificata dall'aggiornamento. Si aggiorna da "Trova aggiornamenti".
+
 ## 0.1.0, 22-12-2026 (pacchetto, componente e plugin): prima versione
 
 Anteprima per il cliente di un articolo non pubblicato, con link privato a scadenza, senza login. Joomla 6 e successivi.
