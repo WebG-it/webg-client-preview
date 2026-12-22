@@ -19,6 +19,9 @@ namespace WebG\Component\Webganteprima\Administrator\Service;
 
 final class KeyStore
 {
+    /** Size of a secretbox key; written here so the constant of the PHP sodium extension is not needed (sodium_compat hostings). */
+    private const KEY_BYTES = 32;
+
     public static function path(): string
     {
         return JPATH_ADMINISTRATOR . '/components/com_webganteprima/key.php';
@@ -44,7 +47,7 @@ final class KeyStore
 
         $key = base64_decode($value, true);
 
-        return ($key !== false && \strlen($key) === SODIUM_CRYPTO_SECRETBOX_KEYBYTES) ? $key : null;
+        return ($key !== false && \strlen($key) === self::KEY_BYTES) ? $key : null;
     }
 
     /** The key, created only if missing. Null when it cannot be written (the feature then stays off). */
@@ -72,7 +75,7 @@ final class KeyStore
             return null;
         }
 
-        $code = "<?php\n\\defined('_JEXEC') or die;\n\nreturn '" . base64_encode(random_bytes(SODIUM_CRYPTO_SECRETBOX_KEYBYTES)) . "';\n";
+        $code = "<?php\n\\defined('_JEXEC') or die;\n\nreturn '" . base64_encode(random_bytes(self::KEY_BYTES)) . "';\n";
 
         return self::publish($file, $code) ? self::load() : null;
     }

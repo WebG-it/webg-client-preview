@@ -16,6 +16,26 @@ namespace WebG\Component\Webganteprima\Administrator\Service;
 
 final class TokenVault
 {
+    /** secretbox sizes (XSalsa20-Poly1305): fixed by the algorithm, written here so no constant of the PHP extension is needed. */
+    private const KEY_BYTES   = 32;
+    private const NONCE_BYTES = 24;
+
+    /**
+     * Works with the native libsodium extension AND with the sodium_compat library that Joomla loads when the extension is
+     * missing (some hostings): the functions have the same names. Only the memory wipe differs: sodium_compat refuses to run
+     * sodium_memzero (it cannot wipe PHP memory), so it is called only with the native extension.
+     */
+    private static function wipe(string &$secret): void
+    {
+        if (\extension_loaded('sodium') && \function_exists('sodium_memzero')) {
+            sodium_memzero($secret);
+        } else {
+            $secret = str_repeat("\0", \strlen($secret));
+        }
+
+        unset($secret);
+    }
+
     /** True when a key exists, i.e. links can be copied again. */
     public static function available(): bool
     {
@@ -35,10 +55,15 @@ final class TokenVault
             return null;
         }
 
-        $nonce  = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
-        $cipher = sodium_crypto_secretbox($articleId . '|' . $token, $nonce, $key);
-
-        sodium_memzero($key);
+        try {
+            $nonce  = random_bytes(self::NONCE_BYTES);
+            $cipher = sodium_crypto_secretbox($articleId . '|' . $token, $nonce, $key);
+        } catch (\Throwable $e) {
+            // Any failure of the crypto layer: the link is simply created without a copy; it is never half written.
+            return null;
+        } finally {
+            self::wipe($key);
+        }
 
         return base64_encode($nonce . $cipher);
     }
@@ -55,14 +80,18 @@ final class TokenVault
         $key = KeyStore::load();
         $raw = base64_decode($stored, true);
 
-        if ($key === null || $raw === false || \strlen($raw) <= SODIUM_CRYPTO_SECRETBOX_NONCEBYTES) {
+        if ($key === null || $raw === false || \strlen($raw) <= self::NONCE_BYTES) {
             return null;
         }
 
-        $nonce = substr($raw, 0, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
-        $plain = sodium_crypto_secretbox_open(substr($raw, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES), $nonce, $key);
-
-        sodium_memzero($key);
+        try {
+            $nonce = substr($raw, 0, self::NONCE_BYTES);
+            $plain = sodium_crypto_secretbox_open(substr($raw, self::NONCE_BYTES), $nonce, $key);
+        } catch (\Throwable $e) {
+            return null;
+        } finally {
+            self::wipe($key);
+        }
 
         if ($plain === false) {
             return null;

@@ -54,9 +54,10 @@ def main():
     out = install(old_zip)
     check('previous release installed', 'successfully' in out, out.strip().splitlines()[-1] if out.strip() else '')
     has_col = T.sql("SHOW COLUMNS FROM jp_webganteprima_links LIKE 'token_enc'").strip()
-    prev_has_enc = has_col != ''
+    prev_has_enc = has_col != '' and os.environ.get('WGP_SEED_ONLY') != '1'
     print('previous release %s a token_enc column' % ('has' if prev_has_enc else 'has no'))
-    if not prev_has_enc:
+    prev_has_col = has_col != ''
+    if not prev_has_col:
         check('previous release has no key file', sh('sudo', 'docker', 'exec', C, 'ls', KEY).find('No such') >= 0)
 
     # links made by the previous release: 5 through its window (3 on A with different durations, 1 on B, 1 on the scheduled
@@ -68,11 +69,18 @@ def main():
     post = admin + '?option=com_webganteprima&tmpl=component'
     win = admin + '?option=com_webganteprima&view=link&tmpl=component&article_id=%d'
     sent = []   # (article, full url as sent, token)
+    # WGP_SEED_ONLY=1: every link is a hash-only row (as the links already sent to customers are stored), for an environment where the
+    # previous release cannot create links (a PHP without ext-sodium and a release before 0.1.4).
+    seed_only = os.environ.get('WGP_SEED_ONLY') == '1'
     for art, days in ((A, 3), (A, 15), (A, 60), (B, 15), (FUT, 15)):
-        tok = Bk.form_token(s.get(win % art).text)
-        r = s.post(post, data={'task': 'link.generate', 'article_id': art, 'days': days, 'label': 'wgptest-0.1.0', tok: '1'})
-        m = re.search(r'id="wgp-new-link"[^>]*value="([^"]+)"', r.text)
-        u = m.group(1).replace('&amp;', '&') if m else ''
+        if seed_only:
+            tk = T.new_token(); T.seed(art, tk, days=days)
+            u = Bk.BASE + T.url(art, tk)
+        else:
+            tok = Bk.form_token(s.get(win % art).text)
+            r = s.post(post, data={'task': 'link.generate', 'article_id': art, 'days': days, 'label': 'wgptest-0.1.0', tok: '1'})
+            m = re.search(r'id="wgp-new-link"[^>]*value="([^"]+)"', r.text)
+            u = m.group(1).replace('&amp;', '&') if m else ''
         sent.append((art, u, u.split('wgp=')[-1]))
     t_hash_only = T.new_token(); T.seed(A, t_hash_only, days=20)
     sent.append((A, T.url(A, t_hash_only), t_hash_only))
@@ -89,7 +97,7 @@ def main():
 
     check('before the upgrade every link opens the preview', all(opens(a, u) for a, u, _ in sent))
 
-    key_before = hashlib.sha256(sh('sudo', 'docker', 'exec', C, 'cat', KEY).encode()).hexdigest() if prev_has_enc else None
+    key_before = hashlib.sha256(sh('sudo', 'docker', 'exec', C, 'cat', KEY).encode()).hexdigest() if prev_has_col else None
 
     # upgrade
     out = install(new_zip)
@@ -100,7 +108,7 @@ def main():
     n_enc = T.sql("SELECT COUNT(*) FROM jp_webganteprima_links WHERE token_enc IS NOT NULL AND %s" % T.SC).strip()
     check('copies: none for 0.1.0 links, kept for 0.1.1 links (5 of 6, the sixth is hash-only)', n_enc == ('5' if prev_has_enc else '0'), n_enc)
     check('after the upgrade the SAME urls open the preview (200, banner, noindex, no-referrer), all six', all(opens(a, u) for a, u, _ in sent))
-    if prev_has_enc:
+    if prev_has_col:
         key_after = hashlib.sha256(sh('sudo', 'docker', 'exec', C, 'cat', KEY).encode()).hexdigest()
         check('the key of the previous release is kept by the upgrade (not replaced)', key_before == key_after)
     else:

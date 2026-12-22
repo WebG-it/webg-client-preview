@@ -1,4 +1,4 @@
-# Sicurezza di WebG Anteprima clienti (0.1.2)
+# Sicurezza di WebG Anteprima clienti (0.1.4)
 
 Documento per la revisione di sicurezza. Il codice e' piccolo: `src/com_webganteprima/admin/src/Service/` (token,
 accesso), `src/plg_system_webganteprima/src/` (servire l'anteprima), `Controller/LinkController.php` (creare e revocare).
@@ -16,7 +16,7 @@ accesso), `src/plg_system_webganteprima/src/` (servire l'anteprima), `Controller
 ## Copia cifrata, per il pulsante "Copia link" (0.1.1)
 Richiesta di Marco: poter ricopiare un link gia' generato. Il compromesso, detto chiaro: prima del 0.1.1 chi leggeva il database
 (o un suo backup) non poteva usare nessun link; adesso puo' farlo **solo se ha anche il file della chiave**.
-- Cifratura: libsodium `sodium_crypto_secretbox`, nonce casuale di 24 byte per riga, in `token_enc` (base64 di nonce e testo cifrato).
+- Cifratura: libsodium `sodium_crypto_secretbox` (estensione nativa o, dove manca, la libreria sodium_compat che Joomla carica da solo: stesse funzioni, stesso formato; solo `sodium_memzero` esiste solo nativo, e dalla 0.1.4 si usa solo li, altrimenti la variabile si sovrascrive; un errore dello strato di cifratura non lascia righe a meta': il link nasce senza copia o non si scrive niente), nonce casuale di 24 byte per riga, in `token_enc` (base64 di nonce e testo cifrato).
   Il testo in chiaro e' `<id articolo>|<token>`: una colonna spostata su un'altra riga o articolo non si apre; dopo l'apertura si
   controlla anche che lo sha256 sia quello della riga.
 - Chiave: 32 byte casuali, **non** il segreto di Joomla e non nel database, in `administrator/components/com_webganteprima/key.php`

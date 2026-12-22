@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.4, 22-12-2026 (pacchetto e componente): funziona anche su hosting senza estensione PHP sodium
+
+Su un hosting senza l'estensione PHP sodium (Joomla usa allora la sua libreria sodium_compat) "Genera link", "Recupera un link gia' inviato" e "Copia link" davano errore: la cancellazione della chiave dalla memoria (`sodium_memzero`) non e' possibile in sodium_compat e lancia un'eccezione. Ora la cancellazione con `sodium_memzero` si usa solo con l'estensione nativa; altrimenti la variabile si sovrascrive e si libera. Le costanti dell'estensione non servono piu' (le misure della chiave e del nonce sono scritte nel codice), un errore dello strato di cifratura non lascia mai una riga a meta' (il link nasce senza copia o l'operazione non scrive niente) e provato con l'estensione sodium disattivata. Con l'estensione nativa non cambia niente. Si aggiorna da "Trova aggiornamenti".
+
 ## 0.1.3, 22-12-2026 (pacchetto e plugin di sistema): il token non resta nei metadati scritti da 4SEO
 
 Su un sito con 4SEO il token restava nel blocco JSON-LD di 4SEO (`...html?wgp=...`, due volte), perche' 4SEO scrive i suoi metadati dopo il nostro plugin. Ora la pulizia di `og:url`, `twitter:url` e dei `url` del JSON-LD gira per ultima: all'ultima priorita' di fine pagina e di nuovo subito prima dell'invio, quando nessun altro plugin puo' piu' scrivere. Provata riproducendo l'ordine di 4SEO con un plugin di prova (`t_sim.py`, priorita' piu' bassa del minimo, indirizzo con barre escapate). Nient'altro cambia; si aggiorna da "Trova aggiornamenti".
