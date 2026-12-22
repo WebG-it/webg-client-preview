@@ -1,0 +1,59 @@
+<?php
+
+/**
+ * @package     com_webganteprima
+ * @copyright   (C) 2026 Marco Galassi / WebG
+ * @license     GNU General Public License version 2 or later
+ */
+
+namespace WebG\Component\Webganteprima\Administrator\View\Link;
+
+\defined('_JEXEC') or die;
+
+use Joomla\CMS\Access\Access as JoomlaAccess;
+use Joomla\CMS\Access\Exception\NotAllowed;
+use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
+use Joomla\CMS\MVC\View\HtmlView as BaseHtmlView;
+use Joomla\Database\DatabaseInterface;
+use WebG\Component\Webganteprima\Administrator\Service\Access;
+use WebG\Component\Webganteprima\Administrator\Service\LinkStore;
+
+/** The window opened from the article toolbar. */
+class HtmlView extends BaseHtmlView
+{
+    public ?object $article = null;
+    public array $links = [];
+    public array $limits = [];
+    public bool $visible = false;
+    public bool $publicAccess = true;
+    public bool $categoryPublished = true;
+    public ?array $newLink = null;
+
+    public function display($tpl = null): void
+    {
+        $app       = Factory::getApplication();
+        $db        = Factory::getContainer()->get(DatabaseInterface::class);
+        $access    = new Access($db);
+        $articleId = $app->getInput()->getInt('article_id', 0);
+
+        if (!$access->canEditArticle($app->getIdentity(), $articleId)) {
+            throw new NotAllowed(Text::_('JERROR_ALERTNOAUTHOR'), 403);
+        }
+
+        $this->article           = $access->getArticle($articleId);
+        $this->visible           = Access::isPubliclyVisible($this->article);
+        $this->limits            = Access::durations();
+        $this->links             = (new LinkStore($db))->listForArticle($articleId);
+        $this->publicAccess      = \in_array((int) $this->article->access, JoomlaAccess::getAuthorisedViewLevels(0), true);
+        $this->categoryPublished = (int) $this->article->cat_published > 0;
+
+        $key           = 'com_webganteprima.newlink.' . $articleId;
+        $this->newLink = $app->getUserState($key) ?: null;
+        $app->setUserState($key, null);
+
+        $this->getDocument()->getWebAssetManager()->useScript('com_webganteprima.copy');
+
+        parent::display($tpl);
+    }
+}

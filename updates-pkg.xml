@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Update server of the WebG Anteprima clienti package. -->
+<updates>
+    <update>
+        <name>WebG Anteprima clienti</name>
+        <description>WebG Anteprima clienti package (component + system plugin + page cache plugin + cleanup task).</description>
+        <element>pkg_webganteprima</element>
+        <type>package</type>
+        <client>site</client>
+        <version>0.1.0</version>
+        <maintainer>Marco Galassi (WebG)</maintainer>
+        <maintainerurl>https://www.webg.it</maintainerurl>
+        <infourl title="WebG Anteprima clienti">https://github.com/WebG-it/webganteprima</infourl>
+        <downloads>
+            <downloadurl type="full" format="zip">https://raw.githubusercontent.com/WebG-it/webganteprima/main/dist/pkg_webganteprima-0.1.0.zip</downloadurl>
+        </downloads>
+        <sha256>3b06e30e8b9a756ae3c1b1be155dc24a09b07859b9e8e57ef59196e65d8fc888</sha256>
+        <tags>
+            <tag>stable</tag>
+        </tags>
+        <targetplatform name="joomla" version="6\.[0-9]+" />
+        <php_minimum>8.3</php_minimum>
+    </update>
+</updates>

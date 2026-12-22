@@ -1,0 +1,17 @@
+{
+    "$schema": "https://developer.joomla.org/schemas/json-schema/web_assets.json",
+    "name": "com_webganteprima",
+    "version": "0.1.0",
+    "description": "WebG Anteprima assets",
+    "license": "GPL-2.0-or-later",
+    "assets": [
+        {
+            "name": "com_webganteprima.copy",
+            "type": "script",
+            "uri": "com_webganteprima/js/copy.min.js",
+            "attributes": {
+                "defer": true
+            }
+        }
+    ]
+}

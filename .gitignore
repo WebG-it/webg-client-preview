@@ -1,0 +1,3 @@
+dist/*.zip.tmp
+src/pkg_webganteprima/packages/
+__pycache__/

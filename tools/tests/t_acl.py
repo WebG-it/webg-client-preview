@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""A backend user WITHOUT edit rights on the article must not generate or revoke links, nor see the window;
+with core.edit.own on their own article they can. Creates a temporary user in the Author group on the test site
+and removes it (and the temporary login right) at the end."""
+import os, re, secrets, subprocess, sys, base64
+import requests
+import t_frontend as T
+import t_backend as B
+
+PW = base64.b32encode(secrets.token_bytes(10)).decode()
+results = []
+
+
+def check(name, ok, info=''):
+    results.append(ok)
+    print(('PASS ' if ok else 'FAIL ') + name + (' | ' + info if info else ''))
+
+
+def main():
+    h = subprocess.run(['sudo', 'docker', 'exec', 'joomla-prove-j6-1', 'php', '-r', 'echo password_hash($argv[1], PASSWORD_BCRYPT);', PW], capture_output=True, text=True).stdout.strip()
+    old = T.sql("SELECT rules FROM jp_assets WHERE name='root.1'").strip()
+    import json
+    rules = json.loads(old); rules.setdefault('core.login.admin', {})['3'] = 1
+    T.sql("UPDATE jp_assets SET rules='%s' WHERE name='root.1'" % json.dumps(rules).replace("'", "''"))
+    T.sql("INSERT INTO jp_users (name,username,email,password,block,sendEmail,registerDate,params,requireReset) VALUES ('WGP autore','wgpautore','wgp-autore@example.invalid','%s',0,0,NOW(),'{}',0)" % h)
+    uid = T.sql("SELECT id FROM jp_users WHERE username='wgpautore'").strip()
+    T.sql("INSERT INTO jp_user_usergroup_map (user_id,group_id) VALUES (%s,3)" % uid)
+    T.sql("DELETE FROM jp_webganteprima_links")
+    A, B_ = T.IDS['A'], T.IDS['B']
+    try:
+        s, ok = B.login('wgpautore', PW)
+        check('limited user logs in to the backend', ok)
+        win = B.BASE + '/administrator/index.php?option=com_webganteprima&view=link&tmpl=component&article_id=%d'
+        post = B.BASE + '/administrator/index.php?option=com_webganteprima&tmpl=component'
+        r = s.get(win % A)
+        check('window refused for an article the user cannot edit', 'name="days"' not in r.text and r.status_code in (403, 404, 200), 'status %s' % r.status_code)
+        tok = B.form_token(s.get(B.BASE + '/administrator/index.php?option=com_content&view=articles').text) or B.form_token(r.text) or 'x' * 32
+        s.post(post, data={'task': 'link.generate', 'article_id': A, 'days': 5, tok: '1'})
+        check('limited user cannot generate on a foreign article', T.sql("SELECT COUNT(*) FROM jp_webganteprima_links").strip() == '0')
+        # own article: edit.own
+        T.sql("UPDATE jp_content SET created_by=%s WHERE id=%d" % (uid, B_))
+        r = s.get(win % B_)
+        check('window opens for the own article (core.edit.own)', 'name="days"' in r.text, 'status %s' % r.status_code)
+        tok = B.form_token(r.text)
+        s.post(post, data={'task': 'link.generate', 'article_id': B_, 'days': 5, tok: '1'})
+        check('limited user can generate on the own article', T.sql("SELECT COUNT(*) FROM jp_webganteprima_links WHERE article_id=%d" % B_).strip() == '1')
+        # overview needs core.manage
+        r = s.get(B.BASE + '/administrator/index.php?option=com_webganteprima&view=links')
+        check('overview (all links) closed to a user without core.manage', 'WGP bozza' not in r.text)
+        # revoke of a link of another article via own article id
+        t = T.new_token(); T.seed(A, t)
+        lid = T.sql("SELECT id FROM jp_webganteprima_links WHERE article_id=%d" % A).strip()
+        s.post(post, data={'task': 'link.revoke', 'article_id': B_, 'link_id': lid, tok: '1'})
+        check('cannot revoke a link of an article that is not theirs', T.sql("SELECT COUNT(*) FROM jp_webganteprima_links WHERE id=%s" % lid).strip() == '1')
+        s.post(post, data={'task': 'link.revokeFromOverview', 'article_id': A, 'link_id': lid, tok: '1'})
+        check('overview revoke refused without core.manage', T.sql("SELECT COUNT(*) FROM jp_webganteprima_links WHERE id=%s" % lid).strip() == '1')
+    finally:
+        T.sql("DELETE FROM jp_user_usergroup_map WHERE user_id=%s" % uid)
+        T.sql("DELETE FROM jp_users WHERE id=%s" % uid)
+        T.sql("UPDATE jp_content SET created_by=42 WHERE id=%d" % B_)
+        T.sql("UPDATE jp_assets SET rules='%s' WHERE name='root.1'" % old.replace("'", "''"))
+        T.sql("DELETE FROM jp_webganteprima_links")
+    print('\n%d/%d passed' % (sum(results), len(results)))
+    sys.exit(0 if all(results) else 1)
+
+
+main()

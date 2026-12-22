@@ -1,0 +1,42 @@
+# WebG Anteprima clienti
+
+Joomla 6 package: share an article that is **not published yet** with a customer through a private link with an
+expiry date, no login. The page is the real article in the real template of the site.
+
+- **Button "Genera link"** in the article edit toolbar (after the accessibility check, before the help), only for a
+  saved article that is not visible to the public: state other than Published, or start date in the future, or end
+  date in the past.
+- **Window**: duration in days (default 15 from the component options, changeable for each link, with a maximum), optional
+  note, the link to copy, the list of active links with expiry and last opening, revoke.
+- **Customer side**: opening the link shows that article only (no other content, no login, no session, no permission
+  elsewhere), `noindex`, no cache of any kind, `Referrer-Policy: no-referrer`, a small banner "Anteprima, non pubblicato".
+- **Security**: see [docs/SICUREZZA.md](docs/SICUREZZA.md).
+
+## What is in the package
+
+| Extension | Role |
+|---|---|
+| `com_webganteprima` | Tables, options (default and maximum duration), the window and the overview of all links, ACL, CSRF |
+| `plg_system_webganteprima` | Serves the preview (frontend) and adds the toolbar button (backend) |
+| `plg_pagecache_webganteprima` | Tells "System - Page Cache" never to cache URLs with the preview parameter |
+| `plg_task_webganteprima` | Optional scheduled task that deletes expired links |
+
+Requires Joomla 6 or later, PHP 8.3 or later. Tested on Joomla 6.2 with "Behaviour - Backward Compatibility" off.
+
+## Build and test
+
+```
+python3 tools/build.py --xml          # dist/pkg_webganteprima-<version>.zip and updates-pkg.xml
+tools/tests/redeploy.sh               # install on the Joomla 6 test site (docker, as www-data)
+python3 tools/tests/t_frontend.py     # public side
+python3 tools/tests/t_backend.py      # toolbar, window, generate, revoke, CSRF (WGP_USER, WGP_PASS)
+python3 tools/tests/t_acl.py          # user without edit rights
+python3 tools/tests/t_cache.py        # page cache + conservative/progressive cache
+python3 tools/jed_check.py            # official JED Checker rules -> docs/jed-<version>-J6.md
+```
+
+Updates: `https://raw.githubusercontent.com/WebG-it/webganteprima/main/updates-pkg.xml` (the repo has to be public for
+Joomla to read it). Release rule: every change raises the version and the date in the manifests, CHANGELOG and
+updates xml together; `tools/build.py` stops if they disagree.
+
+License GPL-2.0-or-later.

@@ -1,0 +1,12 @@
+# Changelog
+
+## 0.1.0, 22-12-2026 (pacchetto, componente e plugin): prima versione
+
+Anteprima per il cliente di un articolo non pubblicato, con link privato a scadenza, senza login. Joomla 6 e successivi.
+
+1. **Pulsante "Link anteprima"** nella barra di modifica dell'articolo, dopo Controllo Accessibilita' e prima dell'aiuto. Compare solo per un articolo gia' salvato che non e' visibile al pubblico: stato diverso da Pubblicato, oppure data di inizio nel futuro, oppure data di fine passata.
+2. **Finestra** con durata in giorni (predefinita 15, modificabile per ogni link, massimo configurabile), nota facoltativa, link da copiare, elenco dei link attivi con scadenza e ultima apertura, revoca.
+3. **Sicurezza**: token casuale da 32 byte, nel database solo l'impronta SHA-256, legato all'id dell'articolo, scadenza controllata dal server, revoca immediata; creazione e revoca solo con diritto di modifica su quell'articolo e token CSRF; risposta identica a una pagina qualunque per un token sbagliato; nessuna sessione e nessun permesso altrove (il solo diritto concesso e' saltare il filtro "solo pubblicati" per quell'articolo, in quella richiesta).
+4. **Pagina di anteprima**: layout vero del sito, noindex, nessuna cache (anche Page Cache), niente referrer verso l'esterno, nessun conteggio visite, banner discreto "Anteprima, non pubblicato".
+5. **Pulizia** dei link scaduti: a ogni creazione, aprendo l'elenco e con un'attivita' pianificata facoltativa.
+6. Solo Joomla 6, provata con il plugin "Behaviour - Backward Compatibility" spento.

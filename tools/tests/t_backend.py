@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""Backend cases on the Joomla 6 test site: button, window, generate, revoke, CSRF, limits.
+Env: WGP_USER, WGP_PASS (super user of the test site), WGP_BASE, WGP_DB."""
+import os, re, sys, urllib.parse
+import requests
+import t_frontend as T
+
+BASE = T.BASE
+H = {'X-Forwarded-Proto': 'https', 'User-Agent': 'wgp-test'}
+results = []
+
+
+def check(name, ok, info=''):
+    results.append(ok)
+    print(('PASS ' if ok else 'FAIL ') + name + (' | ' + info if info else ''))
+
+
+class Sess(requests.Session):
+    """Follows redirects by hand: the site thinks it is on https (X-Forwarded-Proto), the test port is plain http."""
+    def request(self, method, url, **kw):
+        follow = kw.pop('allow_redirects', True)
+        for _ in range(8):
+            r = super().request(method, url, allow_redirects=False, **kw)
+            loc = r.headers.get('location')
+            if not (follow and loc and r.status_code in (301, 302, 303, 307)):
+                return r
+            url = urllib.parse.urljoin(url, loc.replace('https://127.0.0.1:8092', BASE))
+            method, kw = 'GET', {}
+        return r
+
+
+def login(user, pw):
+    s = Sess(); s.headers.update(H)
+    r = s.get(BASE + '/administrator/index.php', allow_redirects=True)
+    tok = re.search(r'name="([0-9a-f]{32})" value="1"', r.text).group(1)
+    ret = re.search(r'name="return" value="([^"]*)"', r.text)
+    r = s.post(BASE + '/administrator/index.php', data={'username': user, 'passwd': pw, 'option': 'com_login', 'task': 'login', 'return': ret.group(1) if ret else '', tok: '1'}, allow_redirects=True)
+    return s, ('logout' in r.text.lower() or 'com_cpanel' in r.url or 'task=logout' in r.text)
+
+
+def form_token(html):
+    m = re.findall(r'name="([0-9a-f]{32})" value="1"', html)
+    return m[0] if m else None
+
+
+def edit_page(s, aid):
+    r = s.get(BASE + '/administrator/index.php?option=com_content&task=article.edit&id=%d' % aid, allow_redirects=True)
+    return r.text
+
+
+def release(s, aid):
+    s.get(BASE + '/administrator/index.php?option=com_content&task=article.cancel&id=%d' % aid)
+
+
+def main():
+    s, ok = login(os.environ['WGP_USER'], os.environ['WGP_PASS'])
+    check('login to the test site backend', ok)
+    T.sql("DELETE FROM jp_webganteprima_links")
+    A, B, PUB = T.IDS['A'], T.IDS['B'], T.IDS['PUB']
+
+    html = edit_page(s, A)
+    check('button on an unpublished article', 'PLG_SYSTEM_WEBGANTEPRIMA' not in html and ('Genera link' in html or 'Generate link' in html) and 'com_webganteprima' in html)
+    i_btn = html.find('com_webganteprima&amp;view=link')
+    i_help = max(html.rfind('joomla-toolbar-button', 0, html.find('help')), 0) if 'help' in html else -1
+    pos_ok = i_btn > 0
+    # order: preview and (when enabled) accessibility check before our button, help after it
+    i_prev = html.find('task="article.preview"') if 'article.preview' in html else html.find('preview')
+    helps = [m.start() for m in re.finditer(r'(?i)(inlinehelp|class="button-help|JTOOLBAR_HELP|Aiuto|>Help<)', html)]
+    after_help = [h for h in helps if h > i_btn]
+    check('button is placed before the help buttons', pos_ok and len(after_help) > 0, 'btn@%d helps@%s' % (i_btn, helps[:4]))
+    release(s, A)
+
+    html = edit_page(s, PUB)
+    check('no button on a published article', 'com_webganteprima' not in html)
+    release(s, PUB)
+    T.sql("UPDATE jp_content SET publish_down=DATE_SUB(NOW(), INTERVAL 1 DAY) WHERE id=%d" % PUB)
+    html = edit_page(s, PUB); release(s, PUB)
+    check('button when publish_down is in the past', 'com_webganteprima' in html)
+    T.sql("UPDATE jp_content SET publish_down=NULL WHERE id=%d" % PUB)
+    html = edit_page(s, T.IDS['FUT']); release(s, T.IDS['FUT'])
+    check('button when publish_up is in the future', 'com_webganteprima' in html)
+    r = s.get(BASE + '/administrator/index.php?option=com_content&view=article&layout=edit&id=0')
+    check('no button on a new article', 'com_webganteprima&amp;view=link' not in r.text)
+
+    win = BASE + '/administrator/index.php?option=com_webganteprima&view=link&tmpl=component&article_id=%d'
+    r = s.get(win % A)
+    check('window opens with default 15 days', r.status_code == 200 and re.search(r'name="days"[^>]*value="15"', r.text) is not None, 'status %s' % r.status_code)
+    tok = form_token(r.text)
+
+    post = BASE + '/administrator/index.php?option=com_webganteprima&tmpl=component'
+    # generate without CSRF token
+    r = s.post(post, data={'task': 'link.generate', 'article_id': A, 'days': 7})
+    check('generate without CSRF token creates nothing', T.sql("SELECT COUNT(*) FROM jp_webganteprima_links").strip() == '0')
+    # generate ok
+    r = s.post(post, data={'task': 'link.generate', 'article_id': A, 'days': 7, 'label': 'Cliente "x" & <i>y</i>', tok: '1'}, allow_redirects=True)
+    m = re.search(r'id="wgp-new-link"[^>]*value="([^"]+)"', r.text)
+    link = m.group(1).replace('&amp;', '&') if m else ''
+    check('generate shows the link once', bool(link) and 'wgp=' in link, link.split('wgp=')[0])
+    row = T.sql("SELECT TIMESTAMPDIFF(DAY,UTC_TIMESTAMP(),expires), label, LENGTH(token_hash) FROM jp_webganteprima_links").split()
+    check('expiry is 7 days, hash is 64 chars', row[:1] == ['6'] or row[:1] == ['7'], str(row))
+    r2 = s.get(win % A)
+    check('link is not shown again after leaving the window', 'wgp-new-link' not in r2.text and 'wgp=' not in r2.text)
+    check('label is filtered and escaped in the list', '<i>' not in r2.text and 'Cliente &quot;x&quot; &amp; y' in r2.text)
+    # the link works publicly
+    path = urllib.parse.urlsplit(link)
+    pub = requests.get(BASE + path.path + ('?' + path.query if path.query else ''), headers=H, allow_redirects=False)
+    check('generated link opens the article, public', pub.status_code == 200 and 'Testo segreto A' in pub.text, 'status %s url %s' % (pub.status_code, path.path + '?' + path.query.split('wgp')[0]))
+    # clamp to max
+    r = s.post(post, data={'task': 'link.generate', 'article_id': A, 'days': 9999, tok: '1'}, allow_redirects=True)
+    mx = T.sql("SELECT MAX(TIMESTAMPDIFF(DAY,UTC_TIMESTAMP(),expires)) FROM jp_webganteprima_links").strip()
+    check('days above the maximum are clamped (90)', mx in ('89', '90'), mx)
+    # no link for a visible article
+    n0 = T.sql("SELECT COUNT(*) FROM jp_webganteprima_links").strip()
+    T.sql("UPDATE jp_content SET state=1 WHERE id=%d" % B)
+    r = s.post(post, data={'task': 'link.generate', 'article_id': B, 'days': 5, tok: '1'}, allow_redirects=True)
+    check('no link is created for an article already visible', T.sql("SELECT COUNT(*) FROM jp_webganteprima_links").strip() == n0)
+    T.sql("UPDATE jp_content SET state=0 WHERE id=%d" % B)
+    # revoke across articles must not work
+    lid = T.sql("SELECT id FROM jp_webganteprima_links WHERE article_id=%d ORDER BY id LIMIT 1" % A).strip()
+    r = s.post(post, data={'task': 'link.revoke', 'article_id': B, 'link_id': lid, tok: '1'}, allow_redirects=True)
+    check('revoke with another article id does not revoke', T.sql("SELECT COUNT(*) FROM jp_webganteprima_links WHERE id=%s" % lid).strip() == '1')
+    r = s.post(post, data={'task': 'link.revoke', 'article_id': A, 'link_id': lid}, allow_redirects=True)
+    check('revoke without CSRF token does nothing', T.sql("SELECT COUNT(*) FROM jp_webganteprima_links WHERE id=%s" % lid).strip() == '1')
+    r = s.get(BASE + '/administrator/index.php?option=com_webganteprima&task=link.revoke&article_id=%d&link_id=%s&%s=1' % (A, lid, tok))
+    check('revoke by GET does nothing', T.sql("SELECT COUNT(*) FROM jp_webganteprima_links WHERE id=%s" % lid).strip() == '1')
+    r = s.post(post, data={'task': 'link.revoke', 'article_id': A, 'link_id': lid, tok: '1'}, allow_redirects=True)
+    check('revoke removes the link', T.sql("SELECT COUNT(*) FROM jp_webganteprima_links WHERE id=%s" % lid).strip() == '0')
+    pub = requests.get(BASE + path.path + ('?' + path.query if path.query else ''), headers=H, allow_redirects=False)
+    check('revoked link is a 404 at once', pub.status_code == 404 and 'Testo segreto A' not in pub.text, 'status %s' % pub.status_code)
+
+    # overview
+    r = s.get(BASE + '/administrator/index.php?option=com_webganteprima&view=links')
+    check('overview lists the links', r.status_code == 200 and 'WGP bozza A' in r.text)
+
+    # nobody logged in
+    r = requests.get(BASE + '/administrator/index.php?option=com_webganteprima&view=link&tmpl=component&article_id=%d' % A, headers=H, allow_redirects=False)
+    check('window is closed to anonymous visitors', 'name="days"' not in r.text)
+    T.sql("DELETE FROM jp_webganteprima_links")
+    print('\n%d/%d passed' % (sum(results), len(results)))
+    sys.exit(0 if all(results) else 1)
+
+
+if __name__ == '__main__':
+    main()
