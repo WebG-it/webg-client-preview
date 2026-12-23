@@ -75,7 +75,8 @@ $stateCss  = ['active' => 'bg-primary', 'expired' => 'bg-secondary', 'revoked' =
                             <?php
                             $link    = $item;
                             $hist    = $item->history;
-                            $pending = true;
+                            $pending = ($ls === 'active');
+                            $closedNoAnswer = ($ls !== 'active');
                             include __DIR__ . '/default_answer.php';
                             ?>
                         </td>

@@ -199,6 +199,12 @@ def main():
         h3 = overview(s, **{'filter[search]': 'cliente-b', 'list[limit]': 100})
         check('search by note', len(rows_of(h3)) == 1)
         T.sql("INSERT INTO jp_webganteprima_links (article_id,token_hash,label,created,created_by,expires,state,ended,article_title) VALUES "
+              "(695,CONCAT('dead',REPEAT('5',60)),'noans-revoked',UTC_TIMESTAMP(),709,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 5 DAY),'revoked',UTC_TIMESTAMP(),'x'),"
+              "(695,CONCAT('dead',REPEAT('6',60)),'noans-expired',UTC_TIMESTAMP(),709,UTC_TIMESTAMP(),'expired',UTC_TIMESTAMP(),'x')")
+        na = rows_of(overview(s, **{'filter[search]': 'noans', 'list[limit]': 100}))
+        check('closed links (revoked, expired) with no answer say "No answer", not "Waiting for the customer"', len(na) == 2 and all('No answer' in x and 'Waiting for the customer' not in x for x in na), str(na)[:200])
+        T.sql("DELETE FROM jp_webganteprima_links WHERE label LIKE 'noans-%'")
+        T.sql("INSERT INTO jp_webganteprima_links (article_id,token_hash,label,created,created_by,expires,state,ended,article_title) VALUES "
               "(695,CONCAT('dead',REPEAT('1',60)),'wild-500',UTC_TIMESTAMP(),709,UTC_TIMESTAMP(),'revoked',UTC_TIMESTAMP(),'x'),"
               "(695,CONCAT('dead',REPEAT('2',60)),'wild-50% off',UTC_TIMESTAMP(),709,UTC_TIMESTAMP(),'revoked',UTC_TIMESTAMP(),'x'),"
               "(695,CONCAT('dead',REPEAT('3',60)),'wild_a',UTC_TIMESTAMP(),709,UTC_TIMESTAMP(),'revoked',UTC_TIMESTAMP(),'x'),"

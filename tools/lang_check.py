@@ -10,6 +10,8 @@
      entries of the manifests (in the .sys.ini, where the Extensions manager reads them), the title of the Options page of the
      component (<COMPONENT>_CONFIGURATION, read by com_config when config.xml exists: without it the page is titled with the raw key),
      and the Task Scheduler title and description of the routines (<prefix>_TITLE, <prefix>_DESC). en-GB AND it-IT.
+  6. Italian is written with real accented letters (piu' -> più, e' -> è): a vowel followed by an apostrophe at the end of a word in an
+     it-IT file is an error (a closing quote after a vowel, 'like this', is told apart by its opening quote). UTF-8, no BOM.
 Exit 1 on any error. Usage: python3 tools/lang_check.py [--quiet]"""
 import glob, os, re, sys
 
@@ -159,6 +161,22 @@ for ext, dirs in EXT.items():
                         if pre + suffix not in have:
                             errors.append('%s: the Task Scheduler reads %s, missing' % (os.path.relpath(f, SRC), pre + suffix))
                     break
+
+# 6. accents in it-IT
+for f in sorted(glob.glob(os.path.join(SRC, '**', 'it-IT', '*.ini'), recursive=True)):
+    raw = open(f, 'rb').read()
+    if raw.startswith(b'\xef\xbb\xbf'):
+        errors.append('%s: has a BOM' % os.path.relpath(f, SRC))
+    for n, line in enumerate(raw.decode('utf-8').splitlines(), 1):
+        if line.startswith(';'):
+            continue
+        for m in re.finditer(r"[A-Za-z]*[aeiouAEIOU]'(?![A-Za-z])", line):
+            before = line[:m.end() - 1]
+            opened = len(re.findall(r"(?<![A-Za-z])'(?=[A-Za-z])", before))
+            closed = len(re.findall(r"(?<=[A-Za-z.,!?])'(?![A-Za-z])", before))
+            if opened > closed:
+                continue   # the closing quote of a quoted phrase
+            errors.append('%s:%d: accent written with an apostrophe: "%s" (use the accented letter)' % (os.path.relpath(f, SRC), n, m.group(0)))
 
 if '--quiet' not in sys.argv:
     for w in warnings:

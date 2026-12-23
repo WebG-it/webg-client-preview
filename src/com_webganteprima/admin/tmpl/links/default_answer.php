@@ -9,7 +9,8 @@
  *   $link     the link row (approval_status, approval_at, approval_comment)
  *   $hist     every answer of the link, newest first (status, comment, created)
  *   $fmt      date format
- *   $pending  true to show "waiting for the customer" when nothing was answered
+ *   $pending  true to show "waiting for the customer" when nothing was answered (an active link)
+ *   $closedNoAnswer  true to show "No answer" when nothing was answered and the link is closed
  *
  * Shows: the CURRENT outcome with its date and its reason, how many answers there are, the last reason for changes (also after the
  * customer approved), and the whole history in a collapsible block.
@@ -47,6 +48,8 @@ $text = static function (string $c) use ($e): string {
     <?php endif; ?>
 <?php elseif (!empty($pending)) : ?>
     <span class="badge bg-secondary"><?php echo Text::_('COM_WEBGANTEPRIMA_STATUS_PENDING'); ?></span>
+<?php elseif (!empty($closedNoAnswer)) : ?>
+    <span class="badge bg-light text-dark border"><?php echo Text::_('COM_WEBGANTEPRIMA_NO_ANSWER'); ?></span>
 <?php endif; ?>
 <?php if ($info['count'] > 0) : ?>
     <div class="small text-muted"><?php echo $info['count'] === 1 ? Text::_('COM_WEBGANTEPRIMA_ANSWER_COUNT_ONE') : Text::sprintf('COM_WEBGANTEPRIMA_ANSWER_COUNT_MORE', $info['count']); ?></div>
