@@ -50,7 +50,7 @@ One package: the component, the system plugin, the page cache plugin and the tas
 GNU General Public License version 2 or later.
 
 ### Documentation and support
-- Documentation and security notes: https://github.com/WebG-it/webganteprima (README and the docs folder).
+- Documentation and security notes: https://github.com/WebG-it/webg-client-preview (README and the docs folder).
 - Release notes: CHANGELOG.md in the same repository.
 - Support and contact: WebG, https://www.webg.it
 
@@ -60,5 +60,5 @@ GNU General Public License version 2 or later.
 - **Joomla versions:** 6.x
 - **License type:** GPL
 - **Type:** Free
-- **Update server:** https://raw.githubusercontent.com/WebG-it/webganteprima/main/updates-pkg.xml
+- **Update server:** https://raw.githubusercontent.com/WebG-it/webg-client-preview/main/updates.xml
 - **Screenshots to take (not taken yet):** the Generate link button in the article toolbar; the Generate link window with the list of links; the preview page with the bottom banner and the two buttons; the icon in the article list in its four colours; the options page.

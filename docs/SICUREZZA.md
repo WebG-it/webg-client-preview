@@ -152,12 +152,45 @@ Il modulo "Approvo / Chiedi modifiche" e' pubblico, quindi ogni controllo e' sul
 ## Icona nell'elenco articoli (0.2.0)
 Nessun file del core viene toccato: il plugin di sistema legge la pagina gia' costruita dell'elenco, trova i titoli degli articoli e aggiunge l'icona agli articoli non visibili (`Access::canPreview`) per cui l'utente ha `core.edit` o `core.edit.own` (stesso controllo del pulsante). Una query per gli articoli e una (provata nel log di MariaDB) per lo stato dei link di tutta la pagina. Il dialogo e' il `joomla-dialog` del core.
 
-## 4SEO (verifica in sola lettura su cardiolab, 22-12-2026)
+## 4SEO (verifica in sola lettura su un sito vero, 22-12-2026)
 Nessuna delle 25 tabelle `*_forseo_*` contiene un indirizzo con `wgp=` (pagine, collegamenti, errori, referrer, prestazioni, esclusioni). La
 configurazione di 4SEO ha `collectIncomingUrls` e `collectIncoming404s` spenti (non registra gli indirizzi in arrivo ne' i 404) e
 `collectApplyNoIndex` acceso (le pagine noindex, come l'anteprima, non entrano nella raccolta). Se servisse una cintura in piu', 4SEO offre le
 liste `collectionExclusions` e `perfDataExclusions` (esclusione di indirizzi con segnaposto `{*}`, per esempio `{*}wgp={*}`). 4SEO scrive il suo
 JSON-LD e le sue meta tag in un `onAfterRender` a priorita' minima: il plugin pulisce quindi anche subito prima dell'invio (`onBeforeRespond`).
+
+## Cambio di nome e migrazione (0.3.0)
+- **Codici e link invariati.** Il parametro `wgp`, il formato del codice (32 byte casuali), l'impronta SHA-256, la copia cifrata
+  (secretbox con l'id dell'articolo nel testo cifrato) e il valore anti-CSRF delle risposte (`wgp-answer|token|ora`, firmato con il
+  `csrf_seed` del link) non dipendono dal nome dell'estensione: con le stesse righe e la stessa chiave tutto continua a valere.
+  Provato aggiornando da 0.1.0, 0.1.4, 0.2.1 e 0.2.2 con "Trova aggiornamenti" (`t_upgrade.py`): righe identiche, stessi URL aperti,
+  "Copia link" restituisce l'URL inviato, una pagina d'anteprima aperta prima dell'aggiornamento risponde ancora.
+- **Tabelle**: un solo `RENAME TABLE` (atomico) dopo che il componente nuovo e' installato; le tabelle vuote appena create dal
+  componente nuovo lasciano il posto alle vecchie, e se contengono gia' dati la migrazione si ferma senza toccare niente.
+- **Chiave**: copiata byte per byte con creazione esclusiva (`fopen 'xb'`, umask 0077, poi 0600) e controllata con sha256, mai
+  rigenerata. Non un hard link: Joomla, quando cancella la cartella del vecchio componente, porta ogni file a 0777 prima di
+  eliminarlo, e un inode condiviso porterebbe la chiave nuova a 0777 (visto in prova, corretto). Se la chiave non si puo' copiare la
+  vecchia installazione resta dov'e' e non si disinstalla niente: altrimenti con la cartella vecchia sparirebbe la chiave.
+- **Disinstallazione delle estensioni vecchie**: con un'istanza separata dell'installatore (non quella che sta installando il
+  pacchetto nuovo); la loro SQL di disinstallazione (`DROP TABLE IF EXISTS` dei nomi vecchi) non trova piu' tabelle. Il sito degli
+  aggiornamenti vecchio va via con il pacchetto, e se ne restasse uno con l'indirizzo vecchio lo toglie lo script.
+- **Vecchi indirizzi di amministrazione** (`option=com_webganteprima`): solo nel lato amministrazione, solo a componente vecchio non
+  installato, solo per un utente collegato con `core.login.admin`; la destinazione e' sempre `index.php?option=com_webgclientpreview`
+  di questo sito con un elenco chiuso di parametri (`view` fra `links` e `link`, `tmpl=component`, `article_id` e `link_id` interi,
+  `task` fra i cinque del componente e solo con POST). Nessun parametro dell'indirizzo diventa una destinazione: niente redirect
+  aperti. GET con 303; POST con 307, che il browser rimanda con lo stesso corpo: il componente ricontrolla token del modulo e diritti
+  come sempre. Un ospite riceve il modulo di accesso di Joomla.
+
+## Registro attivita' (0.3.0)
+- Righe in Utenti > Registro attivita' con `ActionlogModel::addLog`, contesto `com_webgclientpreview.link`: link generato (articolo,
+  giorni), revocato, ricopiato, recuperato, risposta del cliente (solo l'esito, utente 0, "Cliente (link di anteprima)"), link chiusi
+  con l'articolo nel cestino o cancellato (quanti), giro dell'attivita' pianificata che ha chiuso o pulito qualcosa (una riga), la
+  migrazione (una riga). Le opzioni le registra il core (`com_config`).
+- Mai nel registro: il codice, il link con `wgp=`, la chiave, il testo del commento del cliente, dati del cliente. Provato
+  (`t_actionlog.py`).
+- Si scrive solo se `com_actionlogs` e' attivo e `com_webgclientpreview` e' fra gli "Eventi da registrare"; l'estensione si aggiunge
+  a quell'elenco solo alla prima installazione (o alla migrazione), e un aggiornamento non la rimette se l'amministratore l'ha tolta.
+  Un errore del registro non ferma mai l'azione registrata.
 
 ## Limiti noti, da sapere
 - Il token e' nell'URL: finisce nei log del server e, se il sito ha Analytics o Umami, nel report della pagina visitata dal cliente.

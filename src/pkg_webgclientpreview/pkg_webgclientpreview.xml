@@ -11,11 +11,11 @@
     <packagename>webgclientpreview</packagename>
     <version>0.3.0</version>
     <scriptfile>script.php</scriptfile>
-    <url>https://github.com/WebG-it/webganteprima</url>
+    <url>https://github.com/WebG-it/webg-client-preview</url>
     <packagerurl>https://www.webg.it</packagerurl>
     <description>WebG Client Preview - share an unpublished Joomla article with a customer through a private link with an expiry date, no login needed. The customer can approve it or ask for changes (optional), and an icon in the article list shows the state. Installs the component, the system plugin, the page cache plugin and the cleanup task plugin.</description>
     <updateservers>
-        <server type="extension" name="WebG Client Preview">https://raw.githubusercontent.com/WebG-it/webganteprima/main/updates.xml</server>
+        <server type="extension" name="WebG Client Preview">https://raw.githubusercontent.com/WebG-it/webg-client-preview/main/updates.xml</server>
     </updateservers>
     <files folder="packages">
         <file type="component" id="com_webgclientpreview">com_webgclientpreview.zip</file>

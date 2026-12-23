@@ -12,6 +12,8 @@ expiry date, no login. The page is the real article in the real template of the 
   elsewhere), `noindex`, no cache of any kind, `Referrer-Policy: no-referrer`, a small banner "Anteprima, non pubblicato".
 - **Customer approval (optional, off by default)**: Approve / Ask for changes (comment required) on the preview page; the last answer with date and comment is kept on the link, every answer in a history, and the site administrators (Super Users with system emails on, plus extra addresses) get an email.
 - **Icon in the article list (optional, on by default)**: a small clickable icon next to articles that are not visible; its colour tells no link / active / approved / changes asked; opens the same window.
+- **Overview "Preview links and customer answers"**: every link and every answer as a history; reachable from the Generate link window, from a button in the article list and from an icon in the Site block of the Control Panel (can be switched off), for who may manage the component.
+- **User Actions Log**: generate, revoke, Copy link, recover, customer answers (outcome only), links closed with an article, the scheduled task, the migration; never a token or a link.
 - **Security**: see [docs/SICUREZZA.md](docs/SICUREZZA.md). Product page texts: [docs/listing](docs/listing).
 
 ## What is in the package
@@ -30,7 +32,7 @@ Requires Joomla 6 or later, PHP 8.3 or later. Tested on Joomla 6.2 with "Behavio
 ## Build and test
 
 ```
-python3 tools/build.py --xml          # dist/pkg_webgclientpreview-<version>.zip and updates-pkg.xml
+python3 tools/build.py --xml          # dist/pkg_webgclientpreview-<version>.zip, updates.xml and updates-pkg.xml
 tools/tests/redeploy.sh               # install on the Joomla 6 test site (docker, as www-data)
 python3 tools/tests/t_frontend.py     # public side
 python3 tools/tests/t_backend.py      # toolbar, window, generate, revoke, CSRF (WGP_USER, WGP_PASS)
@@ -44,15 +46,20 @@ python3 tools/tests/t_copy.py         # the copy buttons in a real Chromium (Pla
 python3 tools/tests/t_approval.py     # customer answers: valid, wrong token, CSRF, rate limit, XSS, mail (captured), option off
 python3 tools/tests/t_icon.py         # the icon in the article list: states, permissions, one query, Chromium
 python3 tools/lang_check.py           # en-GB and it-IT with the same keys, every key used, no text written by hand
-python3 tools/tests/t_upgrade.py      # upgrade from the tag v0.1.0 with links already sent
+python3 tools/tests/t_upgrade.py v0.2.2   # migration from pkg_webganteprima (any tag v0.1.0 to v0.2.2) through Find updates
+python3 tools/tests/t_actionlog.py    # clean install, User Actions Log, the ways to the overview
 python3 tools/tests/t_stress.py 30    # concurrent preview requests while the lazy purge runs
 python3 tools/jed_check.py            # official JED Checker rules -> docs/jed-<version>-J6.md
 ```
 
-Release process: a candidate lives on a branch `release/<version>` with its zip and `<zip>.sha256`; `updates-pkg.xml` and the tag on `main` are only touched after the final OK (a push to `main` with a new `updates-pkg.xml` IS a release: sites are offered the update). Before every round of tests run `python3 tools/tests/preflight.py <version>`: only one session at a time on the test site.
+Release process: a candidate lives on a branch `release/<version>` with its zip and `<zip>.sha256`; `updates-pkg.xml` and the tag on `main` are only touched after the final OK (a push to `main` with a new `updates.xml` / `updates-pkg.xml` IS a release: sites are offered the update). Before every round of tests run `python3 tools/tests/preflight.py <version>`: only one session at a time on the test site.
 
-Updates: `https://raw.githubusercontent.com/WebG-it/webganteprima/main/updates-pkg.xml` (the repo has to be public for
-Joomla to read it). Release rule: every change raises the version and the date in the manifests, CHANGELOG and
+Updates: `https://raw.githubusercontent.com/WebG-it/webg-client-preview/main/updates.xml` (element `pkg_webgclientpreview`, from
+0.3.0). The old channel `updates-pkg.xml` (element `pkg_webganteprima`, written on the sites of 0.2.2 and earlier as
+`.../WebG-it/webganteprima/main/updates-pkg.xml`, the old name of this repository) stays and offers the same package: its
+installer script moves the old installation to the new names (tables renamed, key moved, options, permissions, plugins,
+scheduled task, overrides) and removes the old extensions. Both files are rewritten by `tools/build.py --xml`. The repo has to be
+public for Joomla to read them. Release rule: every change raises the version and the date in the manifests, CHANGELOG and
 updates xml together; `tools/build.py` stops if they disagree.
 
 License GPL-2.0-or-later.

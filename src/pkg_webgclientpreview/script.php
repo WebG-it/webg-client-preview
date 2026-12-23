@@ -40,7 +40,8 @@ return new class () implements InstallerScriptInterface {
     private const OLD_PLUGIN    = 'webganteprima';
     private const OLD_ROUTINE   = 'plg_task_webganteprima_cleanup';
     private const OLD_TABLES    = ['links' => '#__webganteprima_links', 'responses' => '#__webganteprima_responses'];
-    private const OLD_CHANNEL   = 'WebG-it/webganteprima/main/updates-pkg.xml';
+    /** The old channel: the address written on the sites of 0.2.2 and earlier, and the same file under the new name of the repository. */
+    private const OLD_CHANNELS  = ['WebG-it/webganteprima/main/updates-pkg.xml', 'WebG-it/webg-client-preview/main/updates-pkg.xml'];
 
     private const GROUPS = ['system', 'pagecache', 'task'];
 
@@ -336,7 +337,20 @@ return new class () implements InstallerScriptInterface {
             ->where($db->quoteName('element') . ' = ' . $db->quote(self::OLD_COMPONENT));
         $params = $db->setQuery($query)->loadResult();
 
-        if (\is_string($params) && $params !== '' && $params !== '{}') {
+        // Values that are language keys of the old name (the default texts of the two customer buttons are saved as keys when the
+        // options are saved) follow the keys to the new name; every other value is copied as it is.
+        $data = \is_string($params) ? json_decode($params, true) : null;
+
+        if (\is_array($data)) {
+            array_walk_recursive($data, static function (&$value): void {
+                if (\is_string($value) && preg_match('/^(?:COM|PLG_[A-Z]+)_WEBGANTEPRIMA(?:_[A-Z0-9_]+)?$/', $value)) {
+                    $value = str_replace('WEBGANTEPRIMA', 'WEBGCLIENTPREVIEW', $value);
+                }
+            });
+            $params = json_encode($data);
+        }
+
+        if (\is_string($params) && $params !== '' && $params !== '{}' && $params !== '[]') {
             $db->setQuery(
                 $db->createQuery()->update($db->quoteName('#__extensions'))
                     ->set($db->quoteName('params') . ' = :params')
@@ -498,13 +512,17 @@ return new class () implements InstallerScriptInterface {
     /** The update site of the old element, if anything is left of it after the uninstall. */
     private function removeOldChannel(): void
     {
-        $db   = $this->db();
-        $like = '%' . self::OLD_CHANNEL;
-        $ids  = $db->setQuery(
-            $db->createQuery()->select($db->quoteName('update_site_id'))->from($db->quoteName('#__update_sites'))
-                ->where($db->quoteName('location') . ' LIKE :like')
-                ->bind(':like', $like)
-        )->loadColumn();
+        $db  = $this->db();
+        $ids = [];
+
+        foreach (self::OLD_CHANNELS as $channel) {
+            $like = '%' . $channel;
+            $ids  = array_merge($ids, $db->setQuery(
+                $db->createQuery()->select($db->quoteName('update_site_id'))->from($db->quoteName('#__update_sites'))
+                    ->where($db->quoteName('location') . ' LIKE :like')
+                    ->bind(':like', $like)
+            )->loadColumn());
+        }
 
         foreach (array_map('intval', $ids) as $id) {
             foreach (['#__update_sites_extensions', '#__updates', '#__update_sites'] as $table) {

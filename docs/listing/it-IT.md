@@ -50,7 +50,7 @@ Un solo pacchetto: il componente, il plugin di sistema, il plugin della page cac
 GNU General Public License versione 2 o successiva.
 
 ### Documentazione e assistenza
-- Documentazione e note di sicurezza: https://github.com/WebG-it/webganteprima (README e cartella docs).
+- Documentazione e note di sicurezza: https://github.com/WebG-it/webg-client-preview (README e cartella docs).
 - Note di rilascio: CHANGELOG.md nello stesso repository.
 - Assistenza e contatti: WebG, https://www.webg.it
 
@@ -60,5 +60,5 @@ GNU General Public License versione 2 o successiva.
 - **Versioni di Joomla:** 6.x
 - **Licenza:** GPL
 - **Tipo:** gratuita
-- **Server di aggiornamento:** https://raw.githubusercontent.com/WebG-it/webganteprima/main/updates-pkg.xml
+- **Server di aggiornamento:** https://raw.githubusercontent.com/WebG-it/webg-client-preview/main/updates.xml
 - **Schermate da fare (non ancora fatte):** il pulsante Genera link nella barra dell'articolo; la finestra Genera link con l'elenco dei link; la pagina d'anteprima col banner in basso e i due pulsanti; l'icona nell'elenco articoli nei quattro colori; la pagina delle opzioni.

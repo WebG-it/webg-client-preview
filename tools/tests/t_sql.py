@@ -36,7 +36,7 @@ def versions():
 
 
 def main():
-    old_install = subprocess.run(['git', '-C', here, 'show', 'v0.1.4:src/com_webgclientpreview/admin/sql/install.mysql.utf8.sql'], capture_output=True, text=True).stdout
+    old_install = subprocess.run(['git', '-C', here, 'show', 'v0.1.4:src/com_webganteprima/admin/sql/install.mysql.utf8.sql'], capture_output=True, text=True).stdout.replace('webganteprima', 'webgclientpreview')
     check('the 0.1.4 tables are available to start from', 'token_enc' in old_install)
     mariadb('DROP DATABASE IF EXISTS wgp_sqltest; CREATE DATABASE wgp_sqltest CHARACTER SET utf8mb4')
     rc, out = mariadb(old_install.replace('#__', 'zz_'), 'wgp_sqltest')

@@ -66,6 +66,13 @@ def main():
             r = s.get(B.BASE + '/administrator/index.php?option=com_webgclientpreview&' + q)
             check('overview not reachable by %s' % q, 'WGP bozza A' not in r.text and 'COM_WEBGCLIENTPREVIEW_COL' not in r.text and 'Expires' not in r.text, 'status %s' % r.status_code)
         T.sql("DELETE FROM jp_webgclientpreview_links WHERE label='acl'")
+        # 0.3.0: the ways to the overview are not shown to a user without core.manage
+        check('window of the own article: no link to the overview', 'wgp-overview-link' not in s.get(win % B_).text)
+        check('article list: no overview button', 'webgclientpreview-overview' not in s.get(B.BASE + '/administrator/index.php?option=com_content&view=articles').text)
+        check('Control Panel: no overview icon', 'plg_system_webgclientpreview_overview' not in s.get(B.BASE + '/administrator/index.php?option=com_cpanel&view=cpanel').text)
+        r = s.get(B.BASE + '/administrator/index.php?option=com_webganteprima&view=links', allow_redirects=False)
+        loc = r.headers.get('location', '')
+        check('old address: redirect only to this site and to the same page, which then refuses', r.status_code != 303 or loc.endswith('/administrator/index.php?option=com_webgclientpreview&view=links'), '%s %s' % (r.status_code, loc))
         # revoke of a link of another article via own article id
         t = T.new_token(); T.seed(A, t)
         lid = T.sql("SELECT id FROM jp_webgclientpreview_links WHERE article_id=%d" % A).strip()

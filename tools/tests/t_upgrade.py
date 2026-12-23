@@ -153,7 +153,9 @@ def main():
 
     open_page = None
     if has_appr:
-        set_old_params(approval_enabled=1, approval_per_hour=50, approval_extra_emails='', default_days=7, max_days=45, list_icon_enabled=0)
+        # the texts of the buttons as Joomla saves them when the options are saved: the language keys of the old name
+        set_old_params(approval_enabled=1, approval_per_hour=50, approval_extra_emails='', default_days=7, max_days=45, list_icon_enabled=0,
+                       approval_text_approve='PLG_SYSTEM_WEBGANTEPRIMA_APPROVE', approval_text_changes='PLG_SYSTEM_WEBGANTEPRIMA_CHANGES')
         for idx, plan in ((1, [('changes', 'motivo vecchio uno'), ('approve', '')]), (0, [('approve', '')])):
             for do, comment in plan:
                 html = T.get(path_of(sent[idx][1]))[2]
@@ -226,8 +228,8 @@ def main():
     check('no old menu item or asset left', T.sql("SELECT (SELECT COUNT(*) FROM jp_menu WHERE link LIKE '%com_webganteprima%') + (SELECT COUNT(*) FROM jp_assets WHERE name LIKE 'com_webganteprima%')").strip() == '0')
     check('no old file or folder left (component, plugins, media, manifest)', all('No such' in dex('ls', p) for p in (WEB + '/administrator/components/com_webganteprima', WEB + '/plugins/system/webganteprima', WEB + '/plugins/task/webganteprima', WEB + '/plugins/pagecache/webganteprima', WEB + '/media/com_webganteprima', WEB + '/administrator/manifests/packages/pkg_webganteprima.xml')))
     check('the old tables are gone (renamed)', T.sql("SHOW TABLES LIKE 'jp_webganteprima%'").strip() == '')
-    sites = T.sql("SELECT location FROM jp_update_sites WHERE location LIKE '%webganteprima%'").strip().splitlines()
-    check('update sites: the new channel updates.xml is there, the old one is gone', sites == ['https://raw.githubusercontent.com/WebG-it/webganteprima/main/updates.xml'], str(sites))
+    sites = T.sql("SELECT location FROM jp_update_sites WHERE location LIKE '%webganteprima%' OR location LIKE '%webg-client-preview%'").strip().splitlines()
+    check('update sites: the new channel updates.xml is there, the old one is gone', sites == ['https://raw.githubusercontent.com/WebG-it/webg-client-preview/main/updates.xml'], str(sites))
     check('the new update site is linked to the new package', T.sql("SELECT COUNT(*) FROM jp_update_sites_extensions e JOIN jp_update_sites s ON s.update_site_id=e.update_site_id WHERE s.location LIKE '%%/updates.xml' AND e.extension_id=%s" % ext_id('package', 'pkg_webgclientpreview')).strip() == '1')
     check('no pending update left for the old element', T.sql("SELECT COUNT(*) FROM jp_updates WHERE element='pkg_webganteprima'").strip() == '0')
     links_after = snap('webgclientpreview')
@@ -278,7 +280,8 @@ def main():
         check('the overview shows the old answers and its new title', 'motivo vecchio uno' in ov and 'Preview links and customer answers' in ov)
 
     params_after = json.loads(T.sql("SELECT params FROM jp_extensions WHERE element='com_webgclientpreview' AND type='component'").strip())
-    check('component options carried over', all(params_after.get(k) == v for k, v in params_before.items()) and params_after.get('default_days') == 7, str({k: params_after.get(k) for k in ('default_days', 'max_days', 'approval_enabled')}))
+    renamed = lambda v: v.replace('WEBGANTEPRIMA', 'WEBGCLIENTPREVIEW') if isinstance(v, str) and re.match(r'^(COM|PLG_[A-Z]+)_WEBGANTEPRIMA', v) else v
+    check('component options carried over (old language keys renamed)', all(params_after.get(k) == renamed(v) for k, v in params_before.items()) and params_after.get('default_days') == 7 and 'WEBGANTEPRIMA' not in json.dumps(params_after), str({k: params_after.get(k) for k in ('default_days', 'max_days', 'approval_enabled')}))
     rules = T.sql("SELECT rules FROM jp_assets WHERE name='com_webgclientpreview'").strip()
     check('permissions of the component carried over', json.loads(rules) == {'core.manage': {'6': 1}, 'core.admin': {'7': 1}}, rules)
     plg_after = T.sql("SELECT folder, enabled, ordering, access, params FROM jp_extensions WHERE type='plugin' AND element='webgclientpreview' ORDER BY folder")
@@ -287,7 +290,8 @@ def main():
     ovr = dex('cat', OVR)
     check('language override copied to the new key (old line kept)', 'PLG_SYSTEM_WEBGCLIENTPREVIEW_APPROVE="Va bene cosi"' in ovr and 'PLG_SYSTEM_WEBGANTEPRIMA_APPROVE' in ovr)
     if has_appr:
-        check('...and the customer button shows the overridden text', 'Va bene cosi' in T.get(path_of(sent[4][1]))[2])
+        pv = T.get(path_of(sent[4][1]))[2]
+        check('...and the customer buttons show the overridden text and a real text (never a raw key)', 'Va bene cosi' in pv and 'Ask for changes' in pv and 'WEBGANTEPRIMA' not in pv and 'WEBGCLIENTPREVIEW_' not in pv)
 
     # old admin addresses (bookmarks, "Open" of the mails already sent)
     for old, want in (('option=com_webganteprima&view=links', 'option=com_webgclientpreview&view=links'),
