@@ -260,9 +260,7 @@ final class Webganteprima extends CMSPlugin implements SubscriberInterface
     /** Where the customer goes back to: this same page, as a path and a query (never an address built from the Host header). */
     private function relativeSelf(): string
     {
-        $self = Uri::getInstance()->toString(['path', 'query']);
-
-        return ($self !== '' && $self[0] === '/' && !str_starts_with($self, '//')) ? $self : '/';
+        return ApprovalMail::safeRelative(Uri::getInstance()->toString(['path', 'query']));
     }
 
     /**

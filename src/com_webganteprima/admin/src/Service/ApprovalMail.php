@@ -38,6 +38,26 @@ final class ApprovalMail
         return rtrim($live, '/') . '/administrator/index.php?option=com_content&task=article.edit&id=' . $articleId;
     }
 
+    /** The domain to put in Message-ID: the one of the sender, and only when the mailer is not SMTP; null means "leave it as it is". */
+    public static function messageIdHost(string $mailerType, string $fromAddress): ?string
+    {
+        if (strtolower($mailerType) === 'smtp') {
+            return null;
+        }
+
+        $domain = substr((string) strrchr($fromAddress, '@'), 1);
+
+        return ($domain !== '' && preg_match('/^[A-Za-z0-9.-]+$/D', $domain)) ? $domain : null;
+    }
+
+    /** A path and query that is safe to send back as Location: one leading slash, no backslash, no control character; otherwise "/". */
+    public static function safeRelative(string $self): string
+    {
+        $ok = $self !== '' && $self[0] === '/' && !str_starts_with($self, '//') && !preg_match('/[\\\\\x00-\x1F\x7F]/', $self);
+
+        return $ok ? $self : '/';
+    }
+
     /** One line, no control characters (so no header injection through the title), bounded. */
     public static function oneLine(string $text, int $max = 150): string
     {
@@ -193,11 +213,11 @@ final class ApprovalMail
             }
 
             // The domain of the Message-ID: PHPMailer takes it from SERVER_NAME, which follows the Host header of the request. It is the
-            // domain of the sender instead.
-            $domain = substr((string) strrchr((string) $mailer->From, '@'), 1);
+            // domain of the sender instead (never with SMTP: there Hostname is also the EHLO, and it stays as Joomla has it).
+            $host = self::messageIdHost((string) $mailer->Mailer, (string) $mailer->From);
 
-            if ($domain !== '' && preg_match('/^[A-Za-z0-9.-]+$/D', $domain)) {
-                $mailer->Hostname = $domain;
+            if ($host !== null) {
+                $mailer->Hostname = $host;
             }
 
             $mailer->clearReplyTos();
