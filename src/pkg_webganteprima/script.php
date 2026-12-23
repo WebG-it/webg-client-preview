@@ -88,6 +88,10 @@ return new class () implements InstallerScriptInterface {
         'approval_comment' => '`approval_comment` text DEFAULT NULL AFTER `approval_status`',
         'approval_at'      => '`approval_at` datetime DEFAULT NULL AFTER `approval_comment`',
         'token_enc'        => '`token_enc` varchar(255) DEFAULT NULL AFTER `token_hash`',
+        'state'            => "`state` varchar(12) NOT NULL DEFAULT 'active' AFTER `approval_at`",
+        'ended'            => '`ended` datetime DEFAULT NULL AFTER `state`',
+        'article_title'    => "`article_title` varchar(255) NOT NULL DEFAULT '' AFTER `ended`",
+        'creator_name'     => "`creator_name` varchar(190) NOT NULL DEFAULT '' AFTER `article_title`",
     ];
 
     private function ensureSchema(): bool
@@ -115,6 +119,12 @@ return new class () implements InstallerScriptInterface {
                 $missing['idx_link_id'] = 'ALTER TABLE ' . $db->quoteName($answers) . ' ADD INDEX `idx_link_id` (`link_id`, `id`)';
             }
 
+            $linkKeys = array_map(static fn ($k) => $k->Key_name ?? '', (array) $db->getTableKeys($links));
+
+            if (!\in_array('idx_state', $linkKeys, true)) {
+                $missing['idx_state'] = 'ALTER TABLE ' . $db->quoteName($links) . ' ADD INDEX `idx_state` (`state`, `ended`)';
+            }
+
             foreach ($missing as $name => $sql) {
                 try {
                     $db->setQuery($sql)->execute();
@@ -124,6 +134,17 @@ return new class () implements InstallerScriptInterface {
                     return false;
                 }
             }
+
+            // The title of the article and the name of whoever made the link are kept on the link (for the history, also after the
+            // article is deleted): fill the empty ones. Never touches a link that already has them.
+            $db->setQuery(
+                'UPDATE ' . $db->quoteName($links) . ' AS l INNER JOIN ' . $db->quoteName('#__content') . ' AS c ON c.`id` = l.`article_id`'
+                . ' SET l.`article_title` = LEFT(c.`title`, 255) WHERE l.`article_title` = ' . $db->quote('')
+            )->execute();
+            $db->setQuery(
+                'UPDATE ' . $db->quoteName($links) . ' AS l INNER JOIN ' . $db->quoteName('#__users') . ' AS u ON u.`id` = l.`created_by`'
+                . ' SET l.`creator_name` = LEFT(u.`name`, 190) WHERE l.`creator_name` = ' . $db->quote('')
+            )->execute();
         } catch (\Throwable $e) {
             $app->enqueueMessage(Text::sprintf('COM_WEBGANTEPRIMA_SCHEMA_REPAIR_FAILED', '-', $e->getMessage()), 'error');
 

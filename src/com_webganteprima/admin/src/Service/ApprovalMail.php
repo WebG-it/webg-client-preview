@@ -48,26 +48,23 @@ final class ApprovalMail
         return ['subject' => Text::sprintf('COM_WEBGANTEPRIMA_MAIL_SUBJECT', $label, $title), 'body' => $body];
     }
 
-    /** The people to tell: whoever made the link, plus the extra addresses of the options. Valid addresses only. */
-    public static function recipients(DatabaseInterface $db, int $creatorId, array $extra): array
+    /**
+     * The people to tell, worked out at every send (so it follows the administrators of the site as they change):
+     *  - the active (not blocked) users who are Super Users (group with core.admin) and have "Receive system emails" (sendEmail = 1),
+     *    the Joomla convention for administrative notices;
+     *  - when nobody has it, every active Super User;
+     *  - plus the extra addresses of the options.
+     * Valid addresses only, once each. Whoever made the link is NOT a recipient any more.
+     */
+    public static function recipients(DatabaseInterface $db, array $extra): array
     {
-        $list = [];
+        $out = [];
 
-        if ($creatorId > 0) {
-            $query = $db->createQuery()
-                ->select($db->quoteName('email'))
-                ->from($db->quoteName('#__users'))
-                ->where($db->quoteName('id') . ' = :id')
-                ->where($db->quoteName('block') . ' = 0')
-                ->bind(':id', $creatorId, ParameterType::INTEGER);
-            $mail = (string) $db->setQuery($query)->loadResult();
-
-            if ($mail !== '') {
-                $list[] = $mail;
-            }
+        foreach (self::adminEmails($db) as $mail) {
+            $out[strtolower($mail)] = $mail;
         }
 
-        foreach (array_merge($list, $extra) as $mail) {
+        foreach ($extra as $mail) {
             $mail = trim((string) $mail);
 
             if ($mail !== '' && !preg_match('/[\r\n]/', $mail) && filter_var($mail, FILTER_VALIDATE_EMAIL)) {
@@ -75,26 +72,115 @@ final class ApprovalMail
             }
         }
 
-        return array_values($out ?? []);
+        return array_values($out);
     }
 
-    /** Send; never throws and never blocks the answer of the customer. */
-    public static function send(array $recipients, string $subject, string $body): bool
+    /** @return string[] */
+    public static function adminEmails(DatabaseInterface $db): array
+    {
+        $groups = (array) $db->setQuery($db->createQuery()->select($db->quoteName('id'))->from($db->quoteName('#__usergroups')))->loadColumn();
+        $ids    = [];
+
+        foreach ($groups as $group) {
+            if (\Joomla\CMS\Access\Access::checkGroup((int) $group, 'core.admin')) {
+                foreach (\Joomla\CMS\Access\Access::getUsersByGroup((int) $group, false) as $userId) {
+                    $ids[(int) $userId] = true;
+                }
+            }
+        }
+
+        if (!$ids) {
+            return [];
+        }
+
+        $query = $db->createQuery()
+            ->select($db->quoteName(['email', 'sendEmail']))
+            ->from($db->quoteName('#__users'))
+            ->whereIn($db->quoteName('id'), array_keys($ids))
+            ->where($db->quoteName('block') . ' = 0');
+        $rows  = $db->setQuery($query)->loadObjectList() ?: [];
+        $valid = static fn (object $r): bool => $r->email !== '' && !preg_match('/[\r\n]/', (string) $r->email) && filter_var($r->email, FILTER_VALIDATE_EMAIL);
+        $rows  = array_values(array_filter($rows, $valid));
+        $want  = array_values(array_filter($rows, static fn (object $r): bool => (int) $r->sendEmail === 1));
+
+        return array_map(static fn (object $r): string => (string) $r->email, $want ?: $rows);
+    }
+
+    /**
+     * The headers that tell mail systems this is a machine message: no out-of-office or vacation reply, no bounce loop.
+     *
+     * @return array<string, string>
+     */
+    public static function autoHeaders(): array
+    {
+        return [
+            'Auto-Submitted'            => 'auto-generated',
+            'Precedence'                => 'bulk',
+            'X-Auto-Response-Suppress'  => 'All',
+        ];
+    }
+
+    /**
+     * Send; never throws and never blocks the answer of the customer.
+     *
+     * The sender is the one of the options (both fields optional; an empty one means the sender of the site). A Reply-To is never
+     * added, not even the one of the site configuration: a reply must not reach the customer's mailbox or the site's.
+     *
+     * @param array{from_email?:string, from_name?:string} $sender
+     */
+    public static function send(array $recipients, string $subject, string $body, array $sender = []): bool
     {
         if (!$recipients) {
             return false;
         }
 
+        // One message for each person: the addresses of the administrators are never shown to each other.
+        $all = true;
+
+        foreach ($recipients as $to) {
+            $all = self::sendOne((string) $to, $subject, $body, $sender) && $all;
+        }
+
+        return $all;
+    }
+
+    private static function sendOne(string $to, string $subject, string $body, array $sender): bool
+    {
+        @set_time_limit(30);
+
         try {
             $mailer = Factory::getContainer()->get(MailerFactoryInterface::class)->createMailer();
             $mailer->Timeout = 10;   // seconds: a slow mail server must not hold anything for long
             $mailer->isHtml(false);
+
+            $fromEmail = (string) ($sender['from_email'] ?? '');
+            $fromName  = (string) ($sender['from_name'] ?? '');
+
+            if ($fromEmail !== '' || $fromName !== '') {
+                $app   = Factory::getApplication();
+                $email = $fromEmail !== '' ? $fromEmail : (string) $app->get('mailfrom');
+                $name  = $fromName !== '' ? $fromName : (string) $app->get('fromname');
+
+                if (filter_var($email, FILTER_VALIDATE_EMAIL) && !preg_match('/[\r\n]/', $email)) {
+                    $mailer->setSender([$email, self::oneLine($name, 100)]);
+
+                    // The envelope sender follows: otherwise the bounces would still go to the mailbox of the site.
+                    if ($fromEmail !== '') {
+                        $mailer->Sender = $email;
+                    }
+                }
+            }
+
+            $mailer->clearReplyTos();
+
+            foreach (self::autoHeaders() as $header => $value) {
+                $mailer->addCustomHeader($header, $value);
+            }
+
             $mailer->setSubject($subject);
             $mailer->setBody($body);
 
-            foreach ($recipients as $to) {
-                $mailer->addRecipient($to);
-            }
+            $mailer->addRecipient($to);
 
             if ($mailer->Send() === true) {
                 return true;

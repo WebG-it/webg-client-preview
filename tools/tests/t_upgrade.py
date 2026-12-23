@@ -93,8 +93,23 @@ def main():
             s.post(post, data={'task': 'link.recover', 'article_id': art, 'pasted': u, tk_csrf: '1'})
         got = T.sql("SELECT COUNT(*) FROM jp_webganteprima_links WHERE token_enc IS NOT NULL AND %s" % T.SC).strip()
         check('all six links recovered in the previous release (a copy each)', got == '6', got)
+    # a release that already has the answers (0.2.0 and later): the customers answered some of the links, with reasons; they must
+    # survive the upgrade untouched (these are the answers a real site has)
+    has_appr = T.sql("SHOW COLUMNS FROM jp_webganteprima_links LIKE 'approval_status'").strip() != ''
+    if has_appr:
+        import t_approval as Ap
+        Ap.options(enabled=1, per_hour=50, extra='')
+        for idx, plan in ((1, [('changes', 'motivo vecchio uno'), ('approve', '')]), (3, [('changes', 'motivo vecchio B')]), (0, [('approve', '')])):
+            art, u_, tk_ = sent[idx]
+            path_ = urlsplit(u_)[2] + '?' + urlsplit(u_)[3]
+            for do, comment in plan:
+                Ap.post(path_, {'wgp_do': do, 'wgp_csrf': Ap.csrf_of(T.get(path_)[2]), 'wgp_comment': comment})
+        n_resp0 = T.sql("SELECT COUNT(*) FROM jp_webganteprima_responses WHERE %s" % T.SC).strip()
+        check('answers given on the previous release (4: 2 + 1 + 1)', n_resp0 == '4', n_resp0)
     snap = lambda: T.sql("SELECT id, article_id, token_hash, expires, label FROM jp_webganteprima_links WHERE %s ORDER BY id" % T.SC)
+    ans_snap = lambda: T.sql("SELECT l.id, l.approval_status, l.approval_comment, l.approval_at, (SELECT GROUP_CONCAT(CONCAT_WS('|', r.id, r.status, r.comment, r.created) ORDER BY r.id) FROM jp_webganteprima_responses r WHERE r.link_id=l.id) FROM jp_webganteprima_links l WHERE %s ORDER BY l.id" % T.SC.replace('article_id', 'l.article_id')) if has_appr else ''
     before = snap()
+    answers_before = ans_snap()
 
     def opens(art, u):
         p = urlsplit(u)
@@ -110,6 +125,12 @@ def main():
     # upgrade
     out = install(new_zip)
     check('upgrade installed', 'successfully' in out, out.strip().splitlines()[-1] if out.strip() else '')
+    if has_appr:
+        check('every answer and every link field about answers is unchanged by the upgrade (outcome, reason, date, history rows)', answers_before == ans_snap() and answers_before.count('motivo vecchio') >= 2)
+    cols = T.sql("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='jp_webganteprima_links' AND COLUMN_NAME IN ('state','ended','article_title','creator_name')").split()
+    check('new columns of 0.2.2 added (state, ended, article_title, creator_name)', len(cols) == 4, str(cols))
+    st_rows = T.sql("SELECT state, ended IS NULL, article_title <> '', article_title = (SELECT title FROM jp_content WHERE id=article_id) FROM jp_webganteprima_links WHERE %s" % T.SC).strip().splitlines()
+    check('every old link is active, has no end date and got the title of its article', len(st_rows) == 6 and all(r_.split('\t') == ['active', '1', '1', '1'] for r_ in st_rows), str(set(st_rows)))
     check('column token_enc added', 'token_enc' in T.sql("SHOW COLUMNS FROM jp_webganteprima_links LIKE 'token_enc'"))
     after = snap()
     check('no row deleted, hash, expiry and article id of every link unchanged', before == after and len(after.splitlines()) == 6)
@@ -136,7 +157,12 @@ def main():
     tok = Bk.form_token(s.get(win % A).text)
     s.post(post, data={'task': 'link.revoke', 'article_id': A, 'link_id': ids[1], tok: '1'})
     st1 = T.get(urlsplit(sent[1][1])[2] + '?' + urlsplit(sent[1][1])[3])[0]
-    check('an old link revoked from the new window stops at once (404)', st1 == 404 and T.sql("SELECT COUNT(*) FROM jp_webganteprima_links WHERE id=%s" % ids[1]).strip() == '0')
+    check('an old link revoked from the new window stops at once (404)', st1 == 404 and T.sql("SELECT state FROM jp_webganteprima_links WHERE id=%s" % ids[1]).strip() == 'revoked')
+    if has_appr:
+        check('...its row and its answers stay as history (revoked, 2 answers)', T.sql("SELECT COUNT(*) FROM jp_webganteprima_responses WHERE link_id=%s" % ids[1]).strip() == '2')
+        ovh = s.get(Bk.BASE + '/administrator/index.php?option=com_webganteprima&view=links&filter[search]=&filter[outcome]=&limitstart=0&list[limit]=100').text
+        check('the overview lists all six old links, the answered ones with outcome and reasons', ovh.count('<tr>') >= 7 and 'motivo vecchio uno' in ovh and 'motivo vecchio B' in ovh and 'Revoked' in ovh and 'Approved' in ovh and 'Changes requested' in ovh)
+        check('...and the expired one is closed by that visit (state expired, answers kept)', T.sql("SELECT state FROM jp_webganteprima_links WHERE id=%s" % ids[0]).strip() == 'expired' and T.sql("SELECT COUNT(*) FROM jp_webganteprima_responses WHERE link_id=%s" % ids[0]).strip() == '1')
     check('the other old links are still open', all(opens(a, u) for a, u, _ in sent[2:]))
 
     # window: old rows disabled; recover one (pasted URL) and one (bare token); copy again

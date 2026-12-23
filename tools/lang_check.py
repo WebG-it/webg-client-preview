@@ -6,6 +6,10 @@
   3. every key of en-GB is used somewhere (a warning, not an error).
   4. no visible text written by hand in templates, PHP and JS (text nodes, title/placeholder/aria-label/alt, JS string literals):
      all words come from Text::_() / Text::sprintf() / Text::script() + Joomla.Text._().
+  5. the keys JOOMLA itself asks for, which no line of our code names: the name and description of every extension and the menu
+     entries of the manifests (in the .sys.ini, where the Extensions manager reads them), the title of the Options page of the
+     component (<COMPONENT>_CONFIGURATION, read by com_config when config.xml exists: without it the page is titled with the raw key),
+     and the Task Scheduler title and description of the routines (<prefix>_TITLE, <prefix>_DESC). en-GB AND it-IT.
 Exit 1 on any error. Usage: python3 tools/lang_check.py [--quiet]"""
 import glob, os, re, sys
 
@@ -104,6 +108,57 @@ for p in glob.glob(os.path.join(SRC, '**', '*.js'), recursive=True):
         s = lit[0] or lit[1]
         if re.search(r'[A-Za-z]{3,}\s+[A-Za-z]{2,}', s) and not re.search(r'[\[\].#=:>_-]|^data|^click|^wgp|^Copy$|^use strict$', s):
             errors.append('hand written text in JS %s: "%s"' % (os.path.relpath(p, SRC), s[:60]))
+
+# 5. keys that Joomla reads by itself
+def ini_keys(path):
+    return keys(path) if os.path.exists(path) else set()
+
+
+for ext, dirs in EXT.items():
+    base = os.path.join(SRC, ext, dirs[0])
+    manifests = [p for p in glob.glob(os.path.join(SRC, ext, '*.xml'))]
+    for man in manifests:
+        xml = open(man, encoding='utf-8').read()
+        if '<extension' not in xml:
+            continue
+        name = re.search(r'<name>([^<]+)</name>', xml)
+        wanted_sys = set()
+        if name and re.fullmatch(r'[A-Z][A-Z0-9_]+', name.group(1).strip()):
+            wanted_sys.add(name.group(1).strip())
+        desc = re.search(r'<description>([^<]+)</description>', xml)
+        if desc and re.fullmatch(r'[A-Z][A-Z0-9_]+', desc.group(1).strip()):
+            wanted_sys.add(desc.group(1).strip())
+        for m in re.finditer(r'<menu\b[^>]*>([^<]+)</menu>', xml):
+            if re.fullmatch(r'[A-Z][A-Z0-9_]+', m.group(1).strip()):
+                wanted_sys.add(m.group(1).strip())
+        main_name = re.match(r'(.+?)\.xml$', os.path.basename(man)).group(1)
+        for lang in ('en-GB', 'it-IT'):
+            for f in glob.glob(os.path.join(base, lang, '*.sys.ini')):
+                have = ini_keys(f)
+                for k in sorted(wanted_sys - have):
+                    errors.append('%s: Joomla reads %s from the manifest %s but the key is missing' % (os.path.relpath(f, SRC), k, os.path.basename(man)))
+        # Options page of a component
+        cfg = os.path.join(SRC, ext, 'admin', 'config.xml')
+        if ext.startswith('com_') and os.path.exists(cfg) and name:
+            title = ext.upper() + '_CONFIGURATION'
+            warnings[:] = [w for w in warnings if w != 'key never used: ' + title]   # asked for by Joomla, not by our code
+            for lang in ('en-GB', 'it-IT'):
+                f = os.path.join(base, lang, ext + '.ini')
+                if title not in ini_keys(f):
+                    errors.append('%s: the Options page of the component is titled by %s (read by com_config), missing: it would show the raw key' % (os.path.relpath(f, SRC), title))
+    # Task Scheduler routines
+    for p in glob.glob(os.path.join(SRC, ext, 'src', '**', '*.php'), recursive=True):
+        txt = open(p, encoding='utf-8').read()
+        for pre in re.findall(r"'langConstPrefix'\s*=>\s*'([A-Z0-9_]+)'", txt):
+            for lang in ('en-GB', 'it-IT'):
+                for f in glob.glob(os.path.join(base, lang, '*.ini')):
+                    if f.endswith('.sys.ini'):
+                        continue
+                    have = ini_keys(f)
+                    for suffix in ('_TITLE', '_DESC'):
+                        if pre + suffix not in have:
+                            errors.append('%s: the Task Scheduler reads %s, missing' % (os.path.relpath(f, SRC), pre + suffix))
+                    break
 
 if '--quiet' not in sys.argv:
     for w in warnings:

@@ -242,19 +242,19 @@ final class Webganteprima extends CMSPlugin implements SubscriberInterface
                 Uri::root() . 'administrator/index.php?option=com_content&task=article.edit&id=' . (int) $article->id,
                 HTMLHelper::_('date', 'now', Text::_('DATE_FORMAT_LC5'))
             );
-            $to = ApprovalMail::recipients($this->getDatabase(), (int) $link->created_by, $answers['extra']);
+            $to = ApprovalMail::recipients($this->getDatabase(), $answers['extra']);
         } catch (\Throwable $e) {
             $to = [];
         }
 
-        $this->redirectThenMail(Uri::getInstance()->toString(), $to, $mail);
+        $this->redirectThenMail(Uri::getInstance()->toString(), $to, $mail, ['from_email' => $answers['from_email'], 'from_name' => $answers['from_name']]);
     }
 
     /**
      * Send the 303 and end the response FIRST (empty body, Content-Length 0, connection closed; fastcgi_finish_request when the
      * server has it), then send the mail: a slow mail server never makes the customer wait. Nothing here can break the answer.
      */
-    private function redirectThenMail(string $url, array $recipients, ?array $mail): void
+    private function redirectThenMail(string $url, array $recipients, ?array $mail, array $sender = []): void
     {
         $app = $this->getApplication();
 
@@ -282,7 +282,7 @@ final class Webganteprima extends CMSPlugin implements SubscriberInterface
         try {
             if ($mail !== null && $recipients) {
                 @set_time_limit(30);
-                ApprovalMail::send($recipients, $mail['subject'], $mail['body']);
+                ApprovalMail::send($recipients, $mail['subject'], $mail['body'], $sender);
             }
         } catch (\Throwable $e) {
             // The answer is kept even if the mail cannot be sent.
@@ -524,7 +524,7 @@ final class Webganteprima extends CMSPlugin implements SubscriberInterface
         return preg_replace('#\?' . $t . '#', '', $text) ?? $text;
     }
 
-    /** Article deleted: its links go with it. */
+    /** Article deleted: its links stop working at once; the answers stay in the history (with the title of the article). */
     public function onContentAfterDelete(AfterDeleteEvent $event): void
     {
         if ($event->getContext() !== 'com_content.article' || !$this->componentReady()) {
@@ -534,7 +534,7 @@ final class Webganteprima extends CMSPlugin implements SubscriberInterface
         $item = $event->getItem();
 
         if (!empty($item->id)) {
-            (new LinkStore($this->getDatabase()))->revokeAllForArticle((int) $item->id);
+            (new LinkStore($this->getDatabase()))->endForArticle((int) $item->id, LinkStore::DELETED, isset($item->title) ? (string) $item->title : null);
         }
     }
 
@@ -554,7 +554,7 @@ final class Webganteprima extends CMSPlugin implements SubscriberInterface
         }
     }
 
-    /** Article moved to the Trash from the list: its links are revoked. */
+    /** Article moved to the Trash from the list: its links stop working at once (the answers stay in the history). */
     public function onContentChangeState(AfterChangeStateEvent $event): void
     {
         if ($event->getContext() !== 'com_content.article' || (int) $event->getValue() !== -2 || !$this->componentReady()) {
@@ -564,11 +564,11 @@ final class Webganteprima extends CMSPlugin implements SubscriberInterface
         $store = new LinkStore($this->getDatabase());
 
         foreach ($event->getPks() as $pk) {
-            $store->revokeAllForArticle((int) $pk);
+            $store->endForArticle((int) $pk, LinkStore::TRASHED);
         }
     }
 
-    /** Article saved with the Trash state: its links are revoked. */
+    /** Article saved with the Trash state: its links end; saved with any other state: the stored title of its links follows. */
     public function onContentAfterSave(AfterSaveEvent $event): void
     {
         if ($event->getContext() !== 'com_content.article' || !$this->componentReady()) {
@@ -577,8 +577,24 @@ final class Webganteprima extends CMSPlugin implements SubscriberInterface
 
         $item = $event->getItem();
 
-        if (!empty($item->id) && (int) ($item->state ?? 0) === -2) {
-            (new LinkStore($this->getDatabase()))->revokeAllForArticle((int) $item->id);
+        if (empty($item->id)) {
+            return;
+        }
+
+        $store = new LinkStore($this->getDatabase());
+
+        if ((int) ($item->state ?? 0) === -2) {
+            $store->endForArticle((int) $item->id, LinkStore::TRASHED);
+
+            return;
+        }
+
+        try {
+            if (!empty($item->title)) {
+                $store->refreshTitle((int) $item->id, (string) $item->title);
+            }
+        } catch (\Throwable $e) {
+            // The stored title is only a record for the history: saving the article must never fail because of it.
         }
     }
 

@@ -70,7 +70,7 @@ class LinkController extends BaseController
         $days   = max(1, min($limits['max'], $days));
         $label  = $this->app->getInput()->post->getString('label', '');
 
-        $token = $store->create($articleId, $days, (int) $this->app->getIdentity()->id, $label);
+        $token = $store->create($articleId, $days, (int) $this->app->getIdentity()->id, $label, (string) $article->title, (string) $this->app->getIdentity()->name);
 
         if ($token === null) {
             $this->setMessage(Text::sprintf('COM_WEBGANTEPRIMA_ERROR_TOO_MANY', LinkStore::MAX_ACTIVE_PER_ARTICLE), 'warning');
@@ -194,8 +194,9 @@ class LinkController extends BaseController
 
         $db     = Factory::getContainer()->get(DatabaseInterface::class);
         $store  = new LinkStore($db);
-        $linkId = $this->app->getInput()->post->getInt('link_id', 0);
-        $artId  = $this->app->getInput()->post->getInt('article_id', 0);
+        // The ids come with the button of the row (query string of its formaction) or in the body of the form.
+        $linkId = $this->app->getInput()->getInt('link_id', 0);
+        $artId  = $this->app->getInput()->getInt('article_id', 0);
 
         if ($linkId > 0 && $artId > 0 && $store->revoke($linkId, $artId)) {
             $this->setMessage(Text::_('COM_WEBGANTEPRIMA_LINK_REVOKED'));

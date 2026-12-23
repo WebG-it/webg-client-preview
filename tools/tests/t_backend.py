@@ -130,13 +130,20 @@ def main():
     r = s.get(BASE + '/administrator/index.php?option=com_webganteprima&task=link.revoke&article_id=%d&link_id=%s&%s=1' % (A, lid, tok))
     check('revoke by GET does nothing', T.sql("SELECT COUNT(*) FROM jp_webganteprima_links WHERE id=%s" % lid).strip() == '1')
     r = s.post(post, data={'task': 'link.revoke', 'article_id': A, 'link_id': lid, tok: '1'}, allow_redirects=True)
-    check('revoke removes the link', T.sql("SELECT COUNT(*) FROM jp_webganteprima_links WHERE id=%s" % lid).strip() == '0')
+    row = T.sql("SELECT state, ended IS NOT NULL, token_enc IS NULL, token_hash LIKE 'dead%%', article_title, creator_name FROM jp_webganteprima_links WHERE id=%s" % lid).strip().split('\t')
+    check('revoke keeps the row as history: state revoked, end date, copy removed, hash destroyed, title and creator recorded', row[:4] == ['revoked', '1', '1', '1'] and row[4] == 'WGP bozza A' and row[5] != '', str(row))
     pub = requests.get(BASE + path.path + ('?' + path.query if path.query else ''), headers=H, allow_redirects=False)
     check('revoked link is a 404 at once', pub.status_code == 404 and 'Testo segreto A' not in pub.text, 'status %s' % pub.status_code)
 
     # overview
     r = s.get(BASE + '/administrator/index.php?option=com_webganteprima&view=links')
     check('overview lists the links', r.status_code == 200 and 'WGP bozza A' in r.text)
+    check('overview keeps the revoked link in the list (Revoked)', 'Revoked' in r.text)
+    # the Options page has a real title, not the raw language key
+    r = s.get(BASE + '/administrator/index.php?option=com_config&view=component&component=com_webganteprima')
+    check('Options page: title from the language file, not the raw key', r.status_code == 200 and 'WebG Client Preview: options' in r.text and 'com_webganteprima_configuration' not in r.text.lower(), 'status %s' % r.status_code)
+    for k in ('notify_from_email', 'notify_from_name', 'history_months'):
+        check('Options page has the field ' + k, 'name="jform[%s]"' % k in r.text)
 
     # archived and trashed: no button, no link
     for st, name in ((2, 'archived'), (-2, 'trashed')):
@@ -157,7 +164,8 @@ def main():
     s.post(BASE + '/administrator/index.php?option=com_content&view=articles', data={'task': 'articles.trash', 'cid[]': B_, 'boxchecked': 1, ltok: '1'})
     state = T.sql("SELECT state FROM jp_content WHERE id=%d" % B_).strip()
     left = T.sql("SELECT COUNT(*) FROM jp_webganteprima_links WHERE article_id=%d" % B_).strip()
-    check('moving the article to the trash revokes its links', state == '-2' and left == '0', 'state %s links %s' % (state, left))
+    row = T.sql("SELECT state, ended IS NOT NULL FROM jp_webganteprima_links WHERE article_id=%d AND label='test'" % B_).strip().split('\t')
+    check('moving the article to the trash ends its links (state trashed) and keeps the rows', state == '-2' and row == ['trashed', '1'], 'state %s link %s' % (state, row))
     T.sql("UPDATE jp_content SET state=0 WHERE id=%d" % B_)
 
     # nobody logged in

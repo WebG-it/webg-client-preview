@@ -65,6 +65,24 @@
             showon="approval_enabled:1"
         />
         <field
+            name="notify_from_email"
+            type="email"
+            label="COM_WEBGANTEPRIMA_CONFIG_NOTIFY_FROM"
+            description="COM_WEBGANTEPRIMA_CONFIG_NOTIFY_FROM_DESC"
+            validate="email"
+            filter="string"
+            showon="approval_enabled:1"
+        />
+        <field
+            name="notify_from_name"
+            type="text"
+            label="COM_WEBGANTEPRIMA_CONFIG_NOTIFY_FROM_NAME"
+            description="COM_WEBGANTEPRIMA_CONFIG_NOTIFY_FROM_NAME_DESC"
+            maxlength="100"
+            filter="string"
+            showon="approval_enabled:1"
+        />
+        <field
             name="approval_per_hour"
             type="number"
             label="COM_WEBGANTEPRIMA_CONFIG_APPROVAL_RATE"
@@ -90,6 +108,19 @@
             <option value="0">JNO</option>
             <option value="1">JYES</option>
         </field>
+    </fieldset>
+    <fieldset name="history" label="COM_WEBGANTEPRIMA_CONFIG_HISTORY">
+        <field
+            name="history_months"
+            type="number"
+            label="COM_WEBGANTEPRIMA_CONFIG_HISTORY_MONTHS"
+            description="COM_WEBGANTEPRIMA_CONFIG_HISTORY_MONTHS_DESC"
+            default="24"
+            min="1"
+            max="120"
+            step="1"
+            filter="integer"
+        />
     </fieldset>
     <fieldset name="permissions" label="JCONFIG_PERMISSIONS_LABEL" description="JCONFIG_PERMISSIONS_DESC">
         <field

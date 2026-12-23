@@ -1,4 +1,4 @@
-# Sicurezza di WebG Client Preview (0.2.1)
+# Sicurezza di WebG Client Preview (0.2.2)
 
 Documento per la revisione di sicurezza. Il codice e' piccolo: `src/com_webganteprima/admin/src/Service/` (token,
 accesso), `src/plg_system_webganteprima/src/` (servire l'anteprima), `Controller/LinkController.php` (creare e revocare).
@@ -9,8 +9,9 @@ accesso), `src/plg_system_webganteprima/src/` (servire l'anteprima), `Controller
 - Nel database `sha256(token)` (colonna unica, e' l'unica cosa che usa la ricerca di un visitatore) e, dalla 0.1.1, una copia
   **cifrata** del token (vedi "Copia cifrata" qui sotto). Il token in chiaro non e' mai nel database. Alla creazione passa dallo
   stato utente di sessione sul server, mai da URL.
-- Legato a un articolo: la ricerca ha sempre insieme `token_hash`, `article_id`, `expires > now` (bind, ora del server in UTC);
-  poi `hash_equals` sull'impronta. Scadenza e revoca (cancellazione della riga) valgono alla richiesta successiva.
+- Legato a un articolo: la ricerca ha sempre insieme `token_hash`, `article_id`, `expires > now` e `state = 'active'` (bind, ora del server in UTC);
+  poi `hash_equals` sull'impronta. Scadenza e revoca valgono alla richiesta successiva; dalla 0.2.2 la riga di un link chiuso non si cancella, ma la sua
+  impronta e' distrutta (vedi "Storico dei link chiusi").
 - Formato verificato (`^[A-Za-z0-9_-]{43}$`) prima di toccare il database: un array o una stringa diversa si ignora.
 
 ## Copia cifrata, per il pulsante "Copia link" (0.1.1)
@@ -45,7 +46,7 @@ Richiesta di Marco: poter ricopiare un link gia' generato. Il compromesso, detto
   visibile al pubblico (stesso criterio del pulsante e della creazione, `Access::canPreview`: non Pubblicato, oppure
   Pubblicato/Archiviato ma con inizio futuro o fine passata). Un articolo gia' visibile, **archiviato** compreso (per Joomla
   e' visibile), ignora il token e la pagina e' quella normale. Un articolo **nel cestino** non si apre mai col token e al passaggio
-  nel cestino (da elenco o da salvataggio) i suoi link vengono revocati.
+  nel cestino (da elenco o da salvataggio) i suoi link si chiudono (stato `trashed`, impronta distrutta).
 - Meccanismo: per quella richiesta l'identita' dell'applicazione diventa `PreviewUser`, lo stesso utente (guest resta guest,
   stessi gruppi e livelli di accesso) con un solo diritto in piu': `core.edit.state` sull'asset `com_content.article.N`.
   E' il diritto che il modello articolo del core guarda per togliere il filtro "solo pubblicati"; qualsiasi altra azione o
@@ -81,9 +82,48 @@ pagina stessa); banner con testo da file di lingua e data formattata, escapato.
   (stessa regola del core), articolo esistente e non visibile, durata limitata al massimo di opzione, al massimo 50 link attivi per articolo.
 - La revoca ha `id` del link e `article_id` insieme: non si revoca un link di un altro articolo.
 - Panoramica di tutti i link: `core.manage` sul componente, controllato dal dispatcher e di nuovo nella vista (non si raggiunge con
-  `task=link.display` o altri task). Saltano `core.manage` solo la finestra di un articolo e i task `link.generate` e `link.revoke`,
+  `task=link.display` o altri task). Saltano `core.manage` solo la finestra di un articolo e i task `link.generate`, `link.revoke`, `link.reveal` e `link.recover`,
   e ognuno controlla il diritto di modifica su quell'articolo.
 - Query con bind (`createQuery`, `ParameterType`), output con `htmlspecialchars`, nota del link filtrata (`getString`) e limitata a 190 caratteri.
+
+## Storico dei link chiusi (0.2.2)
+Prima della 0.2.2 revoca, scadenza e cestino cancellavano la riga del link e le risposte del cliente: un esito, per esempio "approvato", spariva
+con il link. Ora un link che finisce **resta come riga**, con questi stati: `revoked` (revoca da finestra o panoramica), `expired` (data passata),
+`trashed` (articolo nel cestino), `deleted` (articolo cancellato). Quello che garantisce che un link chiuso non riapra mai niente:
+- tutte le ricerche per codice (anteprima, risposta, ricopia, recupero) chiedono `state = 'active'` **e** `expires > now`;
+- alla chiusura l'impronta `token_hash` e' **sostituita** da un valore casuale che comincia per `dead` (`SHA2(UUID...)`, mai l'impronta di un codice) e la
+  copia cifrata `token_enc` e' messa a NULL: anche se qualcuno rimette a mano `state` e `expires`, il codice vecchio non corrisponde a nessuna riga (provato
+  in `t_history.py`, per revoca e scadenza); la chiave `UNIQUE` resta valida;
+- una scadenza chiude da sola alla prima occasione (apertura della panoramica, creazione di un link, attivita' pianificata) e, fino a quel momento, vale
+  comunque il controllo sulla data; il titolo dell'articolo e il nome di chi ha creato il link restano sulla riga (`article_title`, `creator_name`), cosi' lo
+  storico si legge anche dopo che l'articolo o l'utente non ci sono piu'.
+Quello che resta e' un dato del cliente (il commento): si conserva per i **mesi stabiliti nelle opzioni** (24 di default, da 1 a 120) dalla chiusura del
+link, e poi la riga e le sue risposte si cancellano (attivita' pianificata e, per un sito senza attivita', anche l'apertura della panoramica). Chi vuole
+meno dati sul cliente abbassa i mesi. Lo storico non contiene il codice del link, ne' la sua impronta valida, ne' la copia cifrata.
+
+## Mail di notifica (0.2.2)
+Destinatari (decisione di Marco, 23-12-2026): gli amministratori del sito, non chi ha creato il link. Si cercano a ogni invio: utenti non bloccati dei gruppi con `core.admin` (Super Users) che hanno `sendEmail = 1`; se nessuno lo ha, tutti i Super Users attivi; piu' gli indirizzi delle opzioni. **Una mail per destinatario**: nessun indirizzo di un amministratore compare nelle intestazioni di un altro.
+Sono messaggi di una macchina: portano `Auto-Submitted: auto-generated`, `Precedence: bulk` e `X-Auto-Response-Suppress: All` (nessuna risposta automatica di assenza o
+ferie rimbalza). Il mittente e' quello del sito, oppure quello dei due campi facoltativi delle opzioni (indirizzo validato con `FILTER_VALIDATE_EMAIL` e senza a capo,
+nome ridotto a una riga di 100 caratteri); quando c'e' un indirizzo anche il mittente di busta (`-f`, Return-Path) lo segue, cosi' i rimbalzi non vanno alla casella del
+cliente. **Non c'e' mai un Reply-To**, nemmeno quello delle impostazioni Mail di Joomla (si toglie esplicitamente). Provato con un sendmail finto che cattura il messaggio
+(`t_approval.py`): intestazioni presenti, mittente giusto con i tre casi (indirizzo e nome, solo indirizzo, solo nome), indirizzo non valido o con a capo scartato.
+Per la consegna: l'indirizzo scelto deve poter spedire dal server (SPF e DKIM del dominio).
+
+## Risposte del cliente senza cookie di sessione: valutato, e' voluto (23-12-2026)
+Il modulo "Approvo / Chiedi modifiche" funziona senza cookie e senza sessione: il valore anti-CSRF e' un HMAC del codice del link col seme del link e l'ora. Perche' va bene:
+- l'attacco che l'anti-CSRF classico ferma e' un sito ostile che fa partire dal browser della vittima una richiesta con i **suoi cookie** (un'autorita' che il browser
+  aggiunge da solo). Qui non c'e' nessuna autorita' di questo tipo: la sola autorita' e' il codice del link, che e' nell'indirizzo e non lo aggiunge il browser. Chi puo' scrivere
+  la richiesta deve gia' conoscere il codice, e allora puo' anche aprire la pagina e rispondere dal suo browser: l'HMAC non cambierebbe niente per lui;
+- chi **non** conosce il codice non puo' costruire una richiesta valida ne' leggere la pagina da un altro sito (same-origin policy), quindi non puo' farla fare a un cliente;
+- un cookie di sessione, anzi, sarebbe un danno: una pagina con `Set-Cookie` non e' piu' cacheabile nello stesso modo e il cliente avrebbe un cookie da accettare, senza che
+  protegga niente in piu';
+- l'HMAC serve comunque a due cose: un modulo preso da un altro link o da un altro codice non vale, e un modulo vecchio (piu' di un'ora) non vale piu';
+- che il codice sia il vero "segreto" e' il limite gia' scritto qui sotto (chi ha il link puo' rispondere al posto del cliente): e' il funzionamento voluto, e i controlli
+  attorno (5 risposte all'ora per link, tutte nello storico, mail a chi ha creato il link) lo rendono visibile e limitato. Provato: tutte le risposte dei test arrivano da
+  richieste senza cookie (`t_approval.py`).
+Un'ulteriore cintura possibile, non messa: rifiutare un POST con `Origin` di un altro dominio. Dietro certe reti l'`Origin`/`Host` non coincidono (alias del dominio, proxy) e si
+rischierebbe di rifiutare il cliente vero per non fermare nessun attacco in piu'.
 
 ## Un difetto della 0.1.0, trovato il 22-12-2026
 Il pulsante "Copia" non faceva niente: lo script non veniva caricato, perche' l'asset puntava a `com_webganteprima/js/copy.js` mentre
@@ -97,7 +137,7 @@ Il modulo "Approvo / Chiedi modifiche" e' pubblico, quindi ogni controllo e' sul
 - valore anti-CSRF senza sessione: HMAC-SHA256 del codice del link con un seme casuale per link (colonna `csrf_seed`) e l'ora corrente (valgono l'ora in corso e la precedente); un valore preso da un altro link o da un altro codice non vale;
 - azione ammessa solo `approve` o `changes`; commento di solo testo (tag tolti, caratteri di controllo tolti, al massimo 1500 caratteri), obbligatorio (almeno 3 caratteri) per le modifiche; il testo e' escapato in ogni uscita (finestra, panoramica, mail in testo semplice);
 - nessun dato del cliente entra nelle intestazioni della mail: l'oggetto ha solo il titolo dell'articolo, senza a capo e senza tag; gli indirizzi si validano e non possono contenere a capo (provato con una mail vera catturata: nessun Bcc, un solo Subject);
-- limite di risposte per link all'ora (5 di default, si cambia nelle opzioni), **atomico dalla 0.2.1**: il conteggio e la registrazione sono un solo passo in una transazione con la riga del link bloccata (`SELECT ... FOR UPDATE`), quindi 50 risposte simultanee danno esattamente 5 righe e 5 mail (provato, `t_race.py`); vale l'ultima risposta, tutte restano nello storico (tabella `#__webganteprima_responses`), che e' tagliato a 100 risposte per link (le piu' vecchie si cancellano) e sparisce con il link; la mail parte dopo la risposta (303 a corpo vuoto, connessione chiusa con `fastcgi_finish_request` o `litespeed_finish_request`, `ignore_user_abort(true)` dall'inizio: anche se il cliente chiude la pagina subito la risposta si salva e la mail parte, provato; timeout breve; se la mail non parte resta una riga nel log del componente, `administrator/logs/com_webganteprima.php`, senza testi del cliente): un mail server lento non trattiene il cliente e non puo' mai bloccare la risposta;
+- limite di risposte per link all'ora (5 di default, si cambia nelle opzioni), **atomico dalla 0.2.1**: il conteggio e la registrazione sono un solo passo in una transazione con la riga del link bloccata (`SELECT ... FOR UPDATE`), quindi 50 risposte simultanee danno esattamente 5 righe e 5 mail (provato, `t_race.py`); vale l'ultima risposta, tutte restano nello storico (tabella `#__webganteprima_responses`), che e' tagliato a 100 risposte per link (le piu' vecchie si cancellano) e, dalla 0.2.2, resta anche quando il link si chiude (va via solo con la pulizia dello storico, dopo i mesi delle opzioni); la mail parte dopo la risposta (303 a corpo vuoto, connessione chiusa con `fastcgi_finish_request` o `litespeed_finish_request`, `ignore_user_abort(true)` dall'inizio: anche se il cliente chiude la pagina subito la risposta si salva e la mail parte, provato; timeout breve; se la mail non parte resta una riga nel log del componente, `administrator/logs/com_webganteprima.php`, senza testi del cliente): un mail server lento non trattiene il cliente e non puo' mai bloccare la risposta;
 - gli script di aggiornamento del database si possono rilanciare: ogni ALTER e' marcato `/** CAN FAIL **/` (il segno che l'installatore di Joomla riconosce) e `CREATE TABLE` ha `IF NOT EXISTS`; dopo ogni installazione o aggiornamento lo script del pacchetto controlla che ogni colonna e l'indice di questa versione esistano davvero (`getTableColumns`, `getTableKeys`), rimette a posto quello che manca con un ALTER senza marcatore e, se non ci riesce, mostra un errore col nome del pezzo (provato togliendo colonne e indice a mano e il permesso ALTER all'utente del sito); non si puo' usare SQL dinamico (`PREPARE`) perche' Joomla esegue le query con istruzioni preparate, che `PREPARE` non accetta (provato);
 - le etichette dei pulsanti vengono dalle opzioni (una costante di lingua o un testo libero, escapato).
 

@@ -10,7 +10,7 @@ expiry date, no login. The page is the real article in the real template of the 
   note, the link to copy, the list of active links with expiry and last opening, revoke.
 - **Customer side**: opening the link shows that article only (no other content, no login, no session, no permission
   elsewhere), `noindex`, no cache of any kind, `Referrer-Policy: no-referrer`, a small banner "Anteprima, non pubblicato".
-- **Customer approval (optional, off by default)**: Approve / Ask for changes (comment required) on the preview page; the last answer with date and comment is kept on the link, every answer in a history, and the creator of the link (plus extra addresses) gets an email.
+- **Customer approval (optional, off by default)**: Approve / Ask for changes (comment required) on the preview page; the last answer with date and comment is kept on the link, every answer in a history, and the site administrators (Super Users with system emails on, plus extra addresses) get an email.
 - **Icon in the article list (optional, on by default)**: a small clickable icon next to articles that are not visible; its colour tells no link / active / approved / changes asked; opens the same window.
 - **Security**: see [docs/SICUREZZA.md](docs/SICUREZZA.md). Product page texts: [docs/listing](docs/listing).
 
@@ -18,10 +18,10 @@ expiry date, no login. The page is the real article in the real template of the 
 
 | Extension | Role |
 |---|---|
-| `com_webganteprima` | Tables, options (default and maximum duration), the window and the overview of all links, ACL, CSRF |
+| `com_webganteprima` | Tables, options (durations, notification sender, months of history), the window and the history overview of all links (filters, search, pagination), ACL, CSRF |
 | `plg_system_webganteprima` | Serves the preview (frontend) and adds the toolbar button (backend) |
 | `plg_pagecache_webganteprima` | Tells "System - Page Cache" never to cache URLs with the preview parameter. **Keep it enabled**: without it a revoked or expired link would keep showing the article from the page cache |
-| `plg_task_webganteprima` | Optional scheduled task that deletes expired links |
+| `plg_task_webganteprima` | Optional scheduled task that closes expired links for good and deletes the history older than the months of the options |
 
 Backups: `administrator/components/com_webganteprima/key.php` (the key of the "Copy link" button) is a normal file of the site and belongs in the backups; a full backup holds database and key together, so it is kept like every site backup. After a restore everything works again, copying included.
 
@@ -35,6 +35,7 @@ tools/tests/redeploy.sh               # install on the Joomla 6 test site (docke
 python3 tools/tests/t_frontend.py     # public side
 python3 tools/tests/t_backend.py      # toolbar, window, generate, revoke, CSRF (WGP_USER, WGP_PASS)
 python3 tools/tests/t_acl.py          # user without edit rights
+python3 tools/tests/t_history.py      # history of ended links, filters, search, pagination, retention, dead tokens
 python3 tools/tests/t_cache.py        # page cache + conservative/progressive cache
 python3 tools/tests/t_reveal.py       # Copy link again, recover a link already sent, missing key
 python3 tools/tests/t_copy.py         # the copy buttons in a real Chromium (Playwright)

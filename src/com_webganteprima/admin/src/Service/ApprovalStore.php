@@ -52,8 +52,15 @@ final class ApprovalStore
             }
         }
 
+        // The sender of the notification mails: two optional fields; empty (or an invalid address) means the sender of the site.
+        $fromEmail = trim((string) $params->get('notify_from_email', ''));
+        $fromEmail = (filter_var($fromEmail, FILTER_VALIDATE_EMAIL) && !preg_match('/[\r\n]/', $fromEmail)) ? $fromEmail : '';
+        $fromName  = ApprovalMail::oneLine((string) $params->get('notify_from_name', ''), 100);
+
         return [
             'enabled'  => (int) $params->get('approval_enabled', 0) === 1,
+            'from_email' => $fromEmail,
+            'from_name'  => $fromName,
             'extra'    => array_values(array_unique($extra)),
             'per_hour' => max(1, min(60, (int) $params->get('approval_per_hour', 5))),
             // Button labels: a language constant (the default) or any text typed in the options; empty means the default.
@@ -119,6 +126,7 @@ final class ApprovalStore
             ->where($this->db->quoteName('token_hash') . ' = :hash')
             ->where($this->db->quoteName('article_id') . ' = :article')
             ->where($this->db->quoteName('expires') . ' > :now')
+            ->where($this->db->quoteName('state') . ' = ' . $this->db->quote(LinkStore::ACTIVE))
             ->bind(':hash', $hash)
             ->bind(':article', $articleId, ParameterType::INTEGER)
             ->bind(':now', $now);
@@ -295,6 +303,26 @@ final class ApprovalStore
     }
 
     /**
+     * What the screens show about the answers of one link, from its history (newest first): how many answers, the last one, and the
+     * last "changes requested" that has a reason (which stays visible after the customer approves).
+     *
+     * @return array{count:int, last:?object, lastChanges:?object}
+     */
+    public static function describe(array $rows): array
+    {
+        $lastChanges = null;
+
+        foreach ($rows as $row) {
+            if ($row->status === self::CHANGES && trim((string) $row->comment) !== '') {
+                $lastChanges = $row;
+                break;
+            }
+        }
+
+        return ['count' => \count($rows), 'last' => $rows[0] ?? null, 'lastChanges' => $lastChanges];
+    }
+
+    /**
      * One query for a whole page of the article list: per article, how many active links and what the customers answered.
      * @return array<int, array{active:int, approved:int, changes:int}>
      */
@@ -319,6 +347,7 @@ final class ApprovalStore
             ->from($this->db->quoteName('#__webganteprima_links'))
             ->whereIn($this->db->quoteName('article_id'), $articleIds)
             ->where($this->db->quoteName('expires') . ' > :now')
+            ->where($this->db->quoteName('state') . ' = ' . $this->db->quote(LinkStore::ACTIVE))
             ->group($this->db->quoteName('article_id'))
             ->bind(':now', $now);
         $out = [];

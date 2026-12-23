@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """N2: a valid token must never give a 404 under concurrent load. 16 threads read the preview of article A with a valid
-token while another session keeps generating and revoking links on article B (every generate runs the lazy purge of expired
-links) and expired rows are inserted all the time for the purge to delete. Counts every answer that is not 200.
+token while another session keeps generating and revoking links on article B (every generate runs the lazy closing of expired
+links) and expired rows are inserted all the time for it to close. Counts every answer that is not 200.
 Env: WGP_USER, WGP_PASS, WGP_BASE, WGP_DB. Usage: t_stress.py [seconds]"""
 import os, re, sys, threading, time, collections
 import requests
@@ -24,7 +24,7 @@ def reader(tok):
         with lock:
             codes[r.status_code if not ok else 200] += 1
             if not ok and len(bad) < 5:
-                bad.append((time.strftime('%X'), r.status_code))
+                bad.append((time.strftime('%X'), r.status_code, re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', r.text))[-220:]))
 
 
 def churn():
@@ -36,7 +36,7 @@ def churn():
         for _ in range(5):
             T.seed(B, T.new_token(), days=-1)
         s.post(post, data={'task': 'link.generate', 'article_id': B, 'days': 1, 'label': 'wgptest-stress', tok: '1'})
-        lid = T.sql("SELECT id FROM jp_webganteprima_links WHERE article_id=%d AND label='wgptest-stress' LIMIT 1" % B).strip()
+        lid = T.sql("SELECT id FROM jp_webganteprima_links WHERE article_id=%d AND label='wgptest-stress' AND state='active' ORDER BY id DESC LIMIT 1" % B).strip()
         if lid:
             s.post(post, data={'task': 'link.revoke', 'article_id': B, 'link_id': lid, tok: '1'})
 

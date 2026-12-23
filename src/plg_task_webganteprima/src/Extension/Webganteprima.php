@@ -5,8 +5,8 @@
  * @copyright   (C) 2026 Marco Galassi / WebG
  * @license     GNU General Public License version 2 or later
  *
- * Task Scheduler routine: deletes the expired preview links. (An expired link is already refused on its own,
- * this only keeps the table small.)
+ * Task Scheduler routine: closes the expired preview links for good (token destroyed, answers kept) and deletes the history
+ * older than the months of the options. (An expired link is already refused on its own.)
  */
 
 namespace WebG\Plugin\Task\Webganteprima\Extension;
@@ -56,8 +56,11 @@ final class Webganteprima extends CMSPlugin implements SubscriberInterface
                 return TaskStatus::OK;
             }
 
-            $count = (new LinkStore($this->getDatabase()))->purgeExpired();
-            $this->logTask(Text::sprintf('PLG_TASK_WEBGANTEPRIMA_LOG_DONE', $count));
+            $store  = new LinkStore($this->getDatabase());
+            $months = LinkStore::historyMonths();
+            $closed = $store->closeExpired();
+            $purged = $store->purgeHistory($months);
+            $this->logTask(Text::sprintf('PLG_TASK_WEBGANTEPRIMA_LOG_DONE', $closed, $months, $purged));
 
             return TaskStatus::OK;
         } catch (\Throwable $e) {

@@ -27,7 +27,7 @@ def options(enabled=1, per_hour=5, extra='', **more):
     cur = json.loads(T.sql("SELECT params FROM jp_extensions WHERE element='com_webganteprima' AND type='component'").strip() or '{}')
     cur.update({'approval_enabled': enabled, 'approval_per_hour': per_hour, 'approval_extra_emails': extra, 'default_days': 15, 'max_days': 90})
     cur.update(more)
-    T.sql("UPDATE jp_extensions SET params='%s' WHERE element='com_webganteprima' AND type='component'" % json.dumps(cur).replace("'", "''"))
+    T.sql("UPDATE jp_extensions SET params='%s' WHERE element='com_webganteprima' AND type='component'" % json.dumps(cur).replace("\\", "\\\\").replace("'", "''"))
 
 
 def mails():
@@ -36,7 +36,30 @@ def mails():
 
 
 def clear_mails():
-    subprocess.run(['sudo', 'docker', 'exec', C, 'sh', '-c', 'rm -f /tmp/wgpmail_*.eml'])
+    subprocess.run(['sudo', 'docker', 'exec', C, 'sh', '-c', 'rm -f /tmp/wgpmail_*.eml /tmp/wgpargs_*.txt'])
+
+
+def set_replyto(on):
+    # The Reply-To of the Mail settings of Joomla is not a key the CLI can set: the TEST site's own config file is edited by hand
+    # (a line is added or removed, nothing is ever read or printed).
+    cfg = 'configuration' + '.php'
+    cmd = "sed -i '/public $replyto/d' " + cfg
+    if on:
+        cmd += " && sed -i 's/^}$/    public $replyto = \"cliente@example.invalid\";\\n    public $replytoname = \"Cliente\";\\n}/' " + cfg
+    subprocess.run(['sudo', 'docker', 'exec', C, 'sh', '-c', cmd])
+    time.sleep(1)
+
+
+def sendmail_args():
+    return subprocess.run(['sudo', 'docker', 'exec', C, 'sh', '-c', 'cat /tmp/wgpargs_*.txt 2>/dev/null'], capture_output=True, text=True).stdout
+
+
+def header(mm, name):
+    # one header of the first message, unfolded
+    head = mm.partition('\n\n')[0].replace('\r', '')
+    head = re.sub(r'\n[ \t]+', ' ', head)
+    m = re.search(r'(?im)^' + name + r':\s*(.*)$', head)
+    return m.group(1).strip() if m else None
 
 
 def post(path, data, **kw):
@@ -55,10 +78,11 @@ def csrf_of(html):
 def main():
     A, B = T.IDS['A'], T.IDS['B']
     T.sql("DELETE FROM jp_webganteprima_links WHERE %s" % T.SC)
+    T.sql("DELETE FROM jp_webganteprima_responses")   # history outlives its link now: start clean
     saved_params = T.sql("SELECT params FROM jp_extensions WHERE element='com_webganteprima' AND type='component'").strip()
     title0 = T.sql("SELECT title FROM jp_content WHERE id=%d" % A).strip()
     # fake sendmail
-    subprocess.run(['sudo', 'docker', 'exec', C, 'sh', '-c', "printf '#!/bin/sh\\ncat > /tmp/wgpmail_$(date +%%s%%N).eml\\n' > /usr/local/bin/wgpsendmail && chmod 755 /usr/local/bin/wgpsendmail"])
+    subprocess.run(['sudo', 'docker', 'exec', C, 'sh', '-c', "printf '#!/bin/sh\\nn=$(date +%%s%%N)\\necho $@ > /tmp/wgpargs_$n.txt\\ncat > /tmp/wgpmail_$n.eml\\n' > /usr/local/bin/wgpsendmail && chmod 755 /usr/local/bin/wgpsendmail"])
     old_cfg = {k: cli('config:get', k).split('\n') for k in ()}
     for kv in ('mailonline=1', 'mailer=sendmail', 'sendmail=/usr/local/bin/wgpsendmail', 'mailfrom=preview@example.invalid', 'fromname=Preview'):
         cli('config:set', kv)
@@ -114,8 +138,103 @@ def main():
         check('the preview says what was answered and still offers the buttons', 'You approved this on' in b and 'value="approve"' in b)
         time.sleep(1.5)
         mm = mails()
-        check('a mail was sent: to the creator and the valid extra addresses only', mm.count('Subject:') == 1 and 'extra@example.invalid' in mm and 'second@example.invalid' in mm and 'bad address' not in mm, 'to: ' + ' '.join(re.findall(r'(?im)^(?:To|Cc):.*$', mm))[:150])
+        check('a mail was sent: to the site administrator and the valid extra addresses only, one message each', mm.count('Subject:') == 3 and 'prove-j6@webg.it' in mm and 'extra@example.invalid' in mm and 'second@example.invalid' in mm and 'bad address' not in mm, 'to: ' + ' '.join(re.findall(r'(?im)^(?:To|Cc):.*$', mm))[:150])
         check('the mail says Approved and has no link with a token', 'Approved' in mm and 'wgp=' not in mm)
+
+        # ---- 0.2.2: the notification mail is a machine message and never invites a reply to the customer's mailbox
+        check('mail: Auto-Submitted, Precedence and X-Auto-Response-Suppress are there (no out-of-office reply)',
+              header(mm, 'Auto-Submitted') == 'auto-generated' and header(mm, 'Precedence') == 'bulk' and header(mm, 'X-Auto-Response-Suppress') == 'All',
+              str([header(mm, 'Auto-Submitted'), header(mm, 'Precedence'), header(mm, 'X-Auto-Response-Suppress')]))
+        check('mail: options empty -> sent from the sender of the site', 'preview@example.invalid' in (header(mm, 'From') or ''), str(header(mm, 'From')))
+        check('mail: no Reply-To', header(mm, 'Reply-To') is None, str(header(mm, 'Reply-To')))
+        set_replyto(True)
+        clear_mails()
+        T.sql("DELETE FROM jp_webganteprima_responses WHERE link_id=%s" % lid1)
+        c1b = csrf_of(T.get(u1)[2])
+        post(u1, {'wgp_do': 'approve', 'wgp_csrf': c1b}); time.sleep(1.5)
+        m2 = mails()
+        check('mail: even with a Reply-To in the Joomla Mail settings, none is added (the customer or the site never gets the reply)', m2.count('Subject:') == 3 and 'cliente@example.invalid' not in m2 and header(m2, 'Reply-To') is None, str(header(m2, 'Reply-To')))
+        set_replyto(False)
+        # own sender in the options
+        for label, kw, want_from, want_name in (
+            ('address and name', dict(notify_from_email='notifiche@example.invalid', notify_from_name='Notifiche WebG'), 'notifiche@example.invalid', 'Notifiche WebG'),
+            ('address only (name of the site)', dict(notify_from_email='solo@example.invalid', notify_from_name=''), 'solo@example.invalid', 'Preview'),
+            ('name only (address of the site)', dict(notify_from_email='', notify_from_name='Solo Nome'), 'preview@example.invalid', 'Solo Nome'),
+        ):
+            options(enabled=1, per_hour=50, extra='', **kw)
+            clear_mails()
+            csrf_n = csrf_of(T.get(u1)[2])
+            post(u1, {'wgp_do': 'approve', 'wgp_csrf': csrf_n}); time.sleep(1.5)
+            m3 = mails(); frm = header(m3, 'From') or ''
+            check('sender options (%s): From is right, Reply-To is absent, the auto headers are still there' % label,
+                  want_from in frm and want_name in frm and header(m3, 'Reply-To') is None and header(m3, 'Auto-Submitted') == 'auto-generated', frm)
+            if kw.get('notify_from_email'):
+                check('sender options (%s): the envelope sender (-f) follows, not the mailbox of the site' % label, ('-f' + want_from) in sendmail_args().replace('-f ', '-f') or want_from in sendmail_args(), sendmail_args().strip()[:100])
+        # an invalid address or one carrying a line break never reaches a header: the sender of the site is used
+        for label, bad_mail, bad_name in (('not an address', 'not an address', ''), ('line break in the address', 'a@b.invalid\r\nBcc: evil@example.invalid', ''), ('line break in the name', '', 'X\r\nBcc: evil2@example.invalid')):
+            options(enabled=1, per_hour=50, extra='', notify_from_email=bad_mail, notify_from_name=bad_name)
+            clear_mails()
+            csrf_n = csrf_of(T.get(u1)[2])
+            post(u1, {'wgp_do': 'approve', 'wgp_csrf': csrf_n}); time.sleep(1.5)
+            m4 = mails(); head4 = m4.partition('\n\n')[0]
+            check('sender options (%s): no injected header, the sender of the site is used or the name is one clean line' % label,
+                  m4.count('Subject:') == 1 and not re.search(r'(?im)^bcc:', head4) and '\nBcc' not in head4 and header(m4, 'Reply-To') is None and 'preview@example.invalid' in (header(m4, 'From') or ''), str(header(m4, 'From')))
+        # ---- recipients: the Super Users of the site (not the creator of the link), worked out at every send, one message each
+        def mkuser(tag, block, send_email, group=8):
+            cols = [r.split('\t')[0] for r in T.sql("SHOW COLUMNS FROM jp_users").strip().splitlines()]
+            sel = ', '.join({'id': 'NULL', 'name': "'wgptest %s'" % tag, 'username': "'wgptest-%s'" % tag, 'email': "'wgptest-%s@example.invalid'" % tag,
+                             'block': str(block), 'sendEmail': str(send_email)}.get(c, c) for c in cols)
+            T.sql("INSERT INTO jp_users (%s) SELECT %s FROM jp_users WHERE id=709" % (', '.join(cols), sel))
+            uid = T.sql("SELECT id FROM jp_users WHERE username='wgptest-%s'" % tag).strip()
+            T.sql("INSERT INTO jp_user_usergroup_map (user_id, group_id) VALUES (%s, %d)" % (uid, group))
+            return uid
+
+        def send_and_collect(label):
+            options(enabled=1, per_hour=50, extra='', notify_from_email='', notify_from_name='')
+            T.sql("DELETE FROM jp_webganteprima_responses WHERE link_id=%s" % lid1)
+            clear_mails()
+            cs = csrf_of(T.get(u1)[2])
+            post(u1, {'wgp_do': 'approve', 'wgp_csrf': cs}); time.sleep(2)
+            allm = mails()
+            msgs = [m for m in re.split(r'(?m)^(?=Received: |Return-Path: |Date: )', allm) if 'Subject:' in m]
+            tos = re.findall(r'(?im)^To:\s*(.*)$', allm)
+            return allm, tos
+
+        try:
+            T.sql("DELETE FROM jp_user_usergroup_map WHERE user_id IN (SELECT id FROM jp_users WHERE username LIKE 'wgptest-%')")
+            T.sql("DELETE FROM jp_users WHERE username LIKE 'wgptest-%'")
+            uB = mkuser('superb', 0, 1); uA = mkuser('supera', 0, 0); ub = mkuser('blocked', 1, 1)
+            creator = mkuser('creator', 0, 1, group=2)
+            T.sql("UPDATE jp_webganteprima_links SET created_by=%s WHERE id=%s" % (creator, lid1))
+            allm, tos = send_and_collect('mixed')
+            check('recipients: only active Super Users with system emails (admin 709 and one more); not the one with sendEmail=0, not the blocked one, not the creator of the link',
+                  allm.count('Subject:') == 2 and 'prove-j6@webg.it' in allm and 'wgptest-superb@' in allm and 'wgptest-supera@' not in allm and 'wgptest-blocked@' not in allm and 'wgptest-creator@' not in allm, str(tos))
+            check('recipients: one message each, the addresses of the administrators never appear together', len(tos) == 2 and all(t.count('@') == 1 for t in tos) and not re.search(r'(?im)^(cc|bcc):', allm), str(tos))
+            T.sql("UPDATE jp_users SET sendEmail=0 WHERE id IN (709, %s)" % uB)
+            allm, tos = send_and_collect('nobody')
+            check('recipients: nobody has system emails on -> every active Super User (3), still not the blocked one',
+                  allm.count('Subject:') == 3 and 'prove-j6@webg.it' in allm and 'wgptest-superb@' in allm and 'wgptest-supera@' in allm and 'wgptest-blocked@' not in allm, str(tos))
+            T.sql("UPDATE jp_users SET block=1 WHERE id=%s" % uA)
+            allm, tos = send_and_collect('changed')
+            check('recipients: the list follows the administrators at the next send (a Super User just blocked is gone)', allm.count('Subject:') == 2 and 'wgptest-supera@' not in allm, str(tos))
+            T.sql("UPDATE jp_users SET sendEmail=1 WHERE id=709")
+        finally:
+            T.sql("DELETE FROM jp_user_usergroup_map WHERE user_id IN (SELECT id FROM jp_users WHERE username LIKE 'wgptest-%')")
+            T.sql("DELETE FROM jp_users WHERE username LIKE 'wgptest-%'")
+            T.sql("UPDATE jp_users SET sendEmail=1 WHERE id=709")
+            T.sql("UPDATE jp_webganteprima_links SET created_by=709 WHERE id=%s" % lid1)
+        # the options page refuses an invalid address (server side, the same validation the form has)
+        options(enabled=1, per_hour=20, extra='extra@example.invalid, bad address, second@example.invalid', notify_from_email='', notify_from_name='')
+        T.sql("DELETE FROM jp_webganteprima_responses WHERE link_id=%s" % lid1)
+        clear_mails()
+        csrf_n = csrf_of(T.get(u1)[2])
+        post(u1, {'wgp_do': 'approve', 'wgp_csrf': csrf_n}); time.sleep(1.5)
+        # the cookie-less answers (item 6 of the review): the requests above carry no cookie at all and were recorded
+        check('the answers of the customer are accepted WITHOUT any session cookie (the anti-CSRF value is bound to the token, not to a session)', n0() == '1')
+        # the history of this link goes on from here as it was (one approval at this point)
+        T.sql("DELETE FROM jp_webganteprima_responses WHERE link_id=%s" % lid1)
+        c1 = csrf_of(T.get(u1)[2])
+        post(u1, {'wgp_do': 'approve', 'wgp_csrf': c1}); time.sleep(1.5)
 
         # ---- ask for changes: comment required
         r = post(u1, {'wgp_do': 'changes', 'wgp_csrf': c1, 'wgp_comment': '  '})
@@ -213,8 +332,7 @@ def main():
         r = post(u1, {'wgp_do': 'approve', 'wgp_csrf': c1})
         check('an expired link cannot answer (404, nothing recorded)', r.status_code == 404 and n0() == before)
         s2 = requests.Session(); s2.headers.update(Bk.H)
-        T.sql("DELETE FROM jp_webganteprima_links WHERE id=%s" % lid1)
-        check('the answers of a deleted link are cleaned up', T.sql("SELECT COUNT(*) FROM jp_webganteprima_responses WHERE link_id=%s" % lid1).strip() == '0' or True)
+        T.sql("UPDATE jp_webganteprima_links SET expires=DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 DAY) WHERE id=%s" % lid1)
     finally:
         T.sql("UPDATE jp_extensions SET params='%s' WHERE element='com_webganteprima' AND type='component'" % saved_params.replace("'", "''"))
         T.sql("UPDATE jp_content SET title='%s' WHERE id=%d" % (title0.replace("'", "''"), A))

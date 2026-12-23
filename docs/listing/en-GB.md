@@ -16,7 +16,7 @@ Send customers a private preview link of any unpublished article, with an expiry
 
 Open the article, press **Generate link**, choose how many days the link stays valid (15 by default, you can change it for each link) and copy it. The customer opens the link and sees that article only: not a single other page or draft of the site is opened by it. When the link expires, or when you revoke it, it stops working at once.
 
-**Approval by the customer (optional, off by default).** Switch it on in the options and the customer finds two buttons on the preview: **Approve**, and **Ask for changes** with a required comment. The last answer, with date and comment, is kept on the link, every answer is kept in a history, you see them in the Generate link window and in the overview, and the person who made the link gets an email (you can add other addresses). The customer can change their mind: the last answer counts.
+**Approval by the customer (optional, off by default).** Switch it on in the options and the customer finds two buttons on the preview: **Approve**, and **Ask for changes** with a required comment. The last answer, with date and comment, is kept on the link, every answer is kept in a history, you see them in the Generate link window and in the overview, and the site administrators (Super Users who receive system emails) get an email, and you can add other addresses. The customer can change their mind: the last answer counts.
 
 **An icon in the article list (optional, on by default).** Next to the title of every article that is not visible to the public a small icon tells the story at a glance: no link yet, link active, approved, changes requested. One click opens the same Generate link window.
 
@@ -25,12 +25,12 @@ Open the article, press **Generate link**, choose how many days the link stays v
 - Shows the article in the real template of the site. Works with YOOtheme Pro and other page builders because it uses the normal article view.
 - Only that article is opened: no session, no login, no extra rights anywhere else; other drafts are not listed, not even in the previous/next navigation.
 - Generate link button in the article toolbar, only for articles that are not visible and only for users who may edit them.
-- List of the active links of an article with expiry, last opening and revoke; overview of all links.
+- List of the active links of an article with expiry, last opening and revoke; overview of all links as a history: the outcome and the reason of every answer, also for revoked or expired links and deleted articles, with filters, search and pagination.
 - Copy the link again at any time from the list (encrypted copy, key kept in a file outside the database), and recover links you already sent.
 - Optional customer approval with email notification, comment, history and rate limit.
 - Optional icon in Content > Articles, one database query for the whole page.
 - Preview pages are noindex, never cached (also with Joomla page cache and Cloudflare-style caches), send no referrer, and carry a small banner "Preview, not published".
-- Scheduled task to clean expired links. Language files: English and Italian.
+- Scheduled task to close expired links and clean the history older than the months you choose. Language files: English and Italian.
 - No change to Joomla core files; written with namespaces, service providers and typed events for Joomla 6 and ready for Joomla 7.
 
 ### Security in short

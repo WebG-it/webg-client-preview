@@ -87,19 +87,21 @@ def main():
         check('history ceiling: %d answers + 1 new = exactly 100 kept' % before, r.status_code == 303 and after == 100, 'after %d' % after)
         check('the newest answer is kept, the oldest ones are the ones deleted', newest == 'the newest answer' and gone == '0')
 
-        # ---------------------------------------------------------------- real expiry: the history goes with the link
+        # ---------------------------------------------------------------- real expiry: the link ends, the history STAYS (0.2.2)
         s, ok = Bk.login(os.environ['WGP_USER'], os.environ['WGP_PASS'])
         T.sql("UPDATE jp_webganteprima_links SET expires=DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 MINUTE) WHERE id=%s" % lid)
         check('before the clean-up the history of the expired link is still there', T.sql("SELECT COUNT(*) FROM jp_webganteprima_responses WHERE link_id=%s" % lid).strip() == '100')
         tk = Bk.form_token(s.get(Bk.BASE + '/administrator/index.php?option=com_webganteprima&view=link&tmpl=component&article_id=%d' % T.IDS['B']).text)
         s.post(Bk.BASE + '/administrator/index.php?option=com_webganteprima&tmpl=component', data={'task': 'link.generate', 'article_id': T.IDS['B'], 'days': 1, 'label': 'wgptest-purge', tk: '1'})
-        check('the lazy purge of expired links removes the link', T.sql("SELECT COUNT(*) FROM jp_webganteprima_links WHERE id=%s" % lid).strip() == '0')
-        check('...and its whole history', T.sql("SELECT COUNT(*) FROM jp_webganteprima_responses WHERE link_id=%s" % lid).strip() == '0')
+        row = T.sql("SELECT state, token_hash LIKE 'dead%%', token_enc IS NULL FROM jp_webganteprima_links WHERE id=%s" % lid).strip().split('\t')
+        check('the lazy closing of expired links ends the link: state expired, hash destroyed, copy removed', row == ['expired', '1', '1'], str(row))
+        check('...and its whole history is still there (100 answers)', T.sql("SELECT COUNT(*) FROM jp_webganteprima_responses WHERE link_id=%s" % lid).strip() == '100')
 
         # ---------------------------------------------------------------- a slow mail server does not slow the customer down
         sendmail(True)
         A.clear_mails()
         T.sql("DELETE FROM jp_webganteprima_links WHERE %s" % T.SC)
+        T.sql("DELETE FROM jp_webganteprima_responses WHERE article_id=%d" % Aid)   # history now outlives the link: clean by hand
         tok = T.new_token(); T.seed(Aid, tok)
         u = T.url(Aid, tok)
         csrf = A.csrf_of(A.page(u).text)

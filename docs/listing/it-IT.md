@@ -16,7 +16,7 @@ Manda ai clienti il link privato di anteprima di un articolo non pubblicato, con
 
 Apri l'articolo, premi **Genera link**, scegli per quanti giorni vale (15 di default, modificabile per ogni link) e copialo. Il cliente apre il link e vede solo quell'articolo: il link non apre nessun'altra pagina o bozza del sito. Quando scade, o quando lo revochi, smette di funzionare subito.
 
-**Approvazione del cliente (facoltativa, spenta di default).** Accendila nelle opzioni e il cliente trova nell'anteprima due pulsanti: **Approvo** e **Chiedi modifiche**, con commento obbligatorio. L'ultima risposta, con data e commento, resta sul link, tutte le risposte vanno in uno storico, le vedi nella finestra Genera link e nella panoramica, e chi ha creato il link riceve una mail (puoi aggiungere altri indirizzi). Il cliente puo' cambiare idea: vale l'ultima risposta.
+**Approvazione del cliente (facoltativa, spenta di default).** Accendila nelle opzioni e il cliente trova nell'anteprima due pulsanti: **Approvo** e **Chiedi modifiche**, con commento obbligatorio. L'ultima risposta, con data e commento, resta sul link, tutte le risposte vanno in uno storico, le vedi nella finestra Genera link e nella panoramica, e gli amministratori del sito (Super Users che ricevono le email di sistema) ricevono una mail, e puoi aggiungere altri indirizzi. Il cliente puo' cambiare idea: vale l'ultima risposta.
 
 **Un'icona nell'elenco articoli (facoltativa, accesa di default).** Accanto al titolo di ogni articolo non visibile al pubblico una piccola icona dice com'e' messo: nessun link, link attivo, approvato, modifiche richieste. Un clic apre la stessa finestra Genera link.
 
@@ -25,12 +25,12 @@ Apri l'articolo, premi **Genera link**, scegli per quanti giorni vale (15 di def
 - Mostra l'articolo nel template vero del sito. Funziona con YOOtheme Pro e con gli altri costruttori di pagine perche' usa la normale vista articolo.
 - Si apre solo quell'articolo: nessuna sessione, nessun login, nessun permesso in piu' altrove; le altre bozze non compaiono, nemmeno nella navigazione precedente/successivo.
 - Pulsante Genera link nella barra dell'articolo, solo per gli articoli non visibili e solo per chi puo' modificarli.
-- Elenco dei link attivi di un articolo con scadenza, ultima apertura e revoca; panoramica di tutti i link.
+- Elenco dei link attivi di un articolo con scadenza, ultima apertura e revoca; panoramica di tutti i link come storico: esito e motivo di ogni risposta, anche per i link revocati o scaduti e per gli articoli cancellati, con filtri, ricerca e paginazione.
 - Si puo' ricopiare un link in qualsiasi momento dalla lista (copia cifrata, chiave in un file fuori dal database) e recuperare i link gia' inviati.
 - Approvazione del cliente facoltativa, con mail, commento, storico e limite di risposte.
 - Icona facoltativa in Contenuto > Articoli, una sola query al database per tutta la pagina.
 - Le pagine d'anteprima sono noindex, mai in cache (anche con la Page Cache di Joomla e le cache dei CDN), non mandano il referrer e portano un piccolo banner "Anteprima, non pubblicato".
-- Attivita' pianificata per pulire i link scaduti. File di lingua: inglese e italiano.
+- Attivita' pianificata per chiudere i link scaduti e pulire lo storico oltre i mesi che scegli. File di lingua: inglese e italiano.
 - Nessuna modifica ai file del core di Joomla; scritta con namespace, service provider ed eventi tipizzati per Joomla 6 e pronta per Joomla 7.
 
 ### Sicurezza in breve

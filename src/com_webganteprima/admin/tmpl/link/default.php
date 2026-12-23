@@ -125,32 +125,10 @@ $csrf      = \Joomla\CMS\Session\Session::getFormToken();
                         </td>
                         <td>
                             <?php
-                            $st = (string) $link->approval_status;
-                            $badge = ['approved' => 'bg-success', 'changes' => 'bg-warning text-dark'][$st] ?? 'bg-secondary';
-                            $hist = $this->history[(int) $link->id] ?? [];
-                            if ($st === 'approved' || $st === 'changes') : ?>
-                                <span class="badge <?php echo $badge; ?>"><?php echo Text::_($st === 'approved' ? 'COM_WEBGANTEPRIMA_STATUS_APPROVED' : 'COM_WEBGANTEPRIMA_STATUS_CHANGES'); ?></span>
-                                <div class="small text-muted"><?php echo HTMLHelper::_('date', $link->approval_at, $fmt); ?></div>
-                                <?php if ((string) $link->approval_comment !== '') : ?>
-                                    <div class="small" style="white-space:pre-wrap"><?php echo htmlspecialchars((string) $link->approval_comment, ENT_QUOTES, 'UTF-8'); ?></div>
-                                <?php endif; ?>
-                            <?php elseif ($this->approvalEnabled) : ?>
-                                <span class="badge bg-secondary"><?php echo Text::_('COM_WEBGANTEPRIMA_STATUS_PENDING'); ?></span>
-                            <?php endif; ?>
-                            <?php if (count($hist) > 1) : ?>
-                                <details class="small mt-1">
-                                    <summary><?php echo Text::_('COM_WEBGANTEPRIMA_ANSWER_HISTORY'); ?> (<?php echo count($hist); ?>)</summary>
-                                    <?php foreach ($hist as $h) : ?>
-                                        <div class="border-top pt-1 mt-1">
-                                            <strong><?php echo Text::_($h->status === 'approved' ? 'COM_WEBGANTEPRIMA_STATUS_APPROVED' : 'COM_WEBGANTEPRIMA_STATUS_CHANGES'); ?></strong>
-                                            <span class="text-muted"><?php echo HTMLHelper::_('date', $h->created, $fmt); ?></span>
-                                            <?php if ((string) $h->comment !== '') : ?>
-                                                <div style="white-space:pre-wrap"><?php echo htmlspecialchars((string) $h->comment, ENT_QUOTES, 'UTF-8'); ?></div>
-                                            <?php endif; ?>
-                                        </div>
-                                    <?php endforeach; ?>
-                                </details>
-                            <?php endif; ?>
+                            $hist    = $this->history[(int) $link->id] ?? [];
+                            $pending = $this->approvalEnabled;
+                            include JPATH_ADMINISTRATOR . '/components/com_webganteprima/tmpl/links/default_answer.php';
+                            ?>
                         </td>
                         <td class="text-end">
                             <?php if ((!empty($link->copyable)) && $this->keyAvailable) : ?>
