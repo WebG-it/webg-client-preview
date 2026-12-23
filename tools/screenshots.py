@@ -20,10 +20,21 @@ ARTS = {695: ('Spring menu: the new dishes', 'From March the kitchen changes: fi
         698: ('About us', 'Who we are and what we do.'),
         699: ('Summer events (draft)', 'The programme of the summer, still to be confirmed.'),
         700: ('Workshop for members', 'A practical afternoon for our members, with a small group and a final tasting.')}
-ADMIN_NAME = 'Site Administrator'
+ADMIN_NAME, ADMIN_LOGIN, SITE_NAME = 'Editor', 'editor', 'Demo site'
+# the menu of the administrator lists every extension of the test site: hidden in the pictures, like the component list of Options
+CLEAN_CSS = '#sidebar-wrapper{display:none!important} #component-form #sidebar{display:none!important} #component-form #config{flex:0 0 100%!important;max-width:100%!important}'
+
+
+def Cp_cli(*a):
+    import subprocess
+    r = subprocess.run(['sudo', 'docker', 'exec', '-u', 'www-data', 'joomla-prove-j6-1', 'php', 'cli/joomla.php', *a], capture_output=True, text=True)
+    return r.stdout + r.stderr
 
 
 def shot(page, name, clip=None):
+    if '/administrator/' in page.url:
+        page.add_style_tag(content=CLEAN_CSS)
+        page.wait_for_timeout(300)
     tmp = os.path.join(OUT, name + '.png')
     page.screenshot(path=tmp, clip=clip)
     Image.open(tmp).convert('RGB').resize((1200, 525), Image.LANCZOS).save(os.path.join(OUT, name + '.jpg'), 'JPEG', quality=86, optimize=True)
@@ -35,18 +46,20 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     # kept as hex: the client prints backslashes and new lines escaped, a round trip through text would change the article
     keep = {i: T.sql("SELECT HEX(title), HEX(introtext), HEX(`fulltext`) FROM jp_content WHERE id=%d" % i).strip('\n').split('\t') for i in ARTS}
+    site_keep = re.search(r'sitename\s+(.+?)\s*$', Cp_cli('config:get', 'sitename'), re.M).group(1).strip()
     name_keep = T.sql("SELECT name FROM jp_users WHERE username='%s'" % os.environ['WGP_USER']).strip()
     params_keep = T.sql("SELECT params FROM jp_extensions WHERE element='com_webgclientpreview' AND type='component'").strip()
     try:
         for i, (title, text) in ARTS.items():
             T.sql("UPDATE jp_content SET title='%s', introtext='<p>%s</p>', `fulltext`='' WHERE id=%d" % (title.replace("'", "''"), text.replace("'", "''"), i))
-        T.sql("UPDATE jp_users SET name='%s' WHERE username='%s'" % (ADMIN_NAME, os.environ['WGP_USER']))
+        T.sql("UPDATE jp_users SET name='%s', username='%s' WHERE username='%s'" % (ADMIN_NAME, ADMIN_LOGIN, os.environ['WGP_USER']))
+        Cp_cli('config:set', 'sitename=' + SITE_NAME)
         T.sql("DELETE FROM jp_webgclientpreview_responses WHERE %s" % T.SC)
         T.sql("DELETE FROM jp_webgclientpreview_links WHERE %s" % T.SC)
         Ap.options(enabled=1, per_hour=50, extra='', quickicon_enabled=1, list_icon_enabled=1)
         T.sql("DELETE FROM jp_action_logs WHERE extension LIKE 'com_webgclientpreview%'")
 
-        s, ok = Bk.login(os.environ['WGP_USER'], os.environ['WGP_PASS'])
+        s, ok = Bk.login(ADMIN_LOGIN, os.environ['WGP_PASS'])
         admin = Bk.BASE + '/administrator/index.php'
         post = admin + '?option=com_webgclientpreview&tmpl=component'
         win = admin + '?option=com_webgclientpreview&view=link&tmpl=component&article_id=%d'
@@ -103,7 +116,7 @@ def main():
             shot(page, 'preview')
 
             page.goto(base + '/administrator/index.php')
-            page.fill('#mod-login-username', os.environ['WGP_USER'])
+            page.fill('#mod-login-username', ADMIN_LOGIN)
             page.fill('#mod-login-password', os.environ['WGP_PASS'])
             page.click('button.login-button, button[type=submit]')
             page.wait_for_selector('#header, .com_cpanel', timeout=30000)
@@ -120,7 +133,7 @@ def main():
                 page.wait_for_timeout(250)
             frame.wait_for_selector('button[type=submit]', timeout=20000)
             # the list of the links of the article with the customer's answers, under the form
-            frame.evaluate("() => { const h = [...document.querySelectorAll('h2,h3')].find(x => /Active links/.test(x.textContent)); if (h) h.scrollIntoView(); }")
+            frame.evaluate("() => window.scrollTo(0, document.documentElement.scrollHeight)")
             page.wait_for_timeout(800)
             shot(page, 'window')
             page.keyboard.press('Escape')
@@ -157,7 +170,8 @@ def main():
     finally:
         for i, (ht, hi, hf) in keep.items():
             T.sql("UPDATE jp_content SET title=UNHEX('%s'), introtext=UNHEX('%s'), `fulltext`=UNHEX('%s') WHERE id=%d" % (ht, hi, hf, i))
-        T.sql("UPDATE jp_users SET name='%s' WHERE username='%s'" % (name_keep.replace("'", "''"), os.environ['WGP_USER']))
+        T.sql("UPDATE jp_users SET name='%s', username='%s' WHERE username IN ('%s','%s')" % (name_keep.replace("'", "''"), os.environ['WGP_USER'], ADMIN_LOGIN, os.environ['WGP_USER']))
+        Cp_cli('config:set', 'sitename=' + site_keep)
         T.sql("UPDATE jp_extensions SET params='%s' WHERE element='com_webgclientpreview' AND type='component'" % params_keep.replace('\\', '\\\\').replace("'", "''"))
         T.sql("DELETE FROM jp_webgclientpreview_responses WHERE %s" % T.SC)
         T.sql("DELETE FROM jp_webgclientpreview_links WHERE %s" % T.SC)

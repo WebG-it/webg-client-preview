@@ -42,7 +42,8 @@
             type="text"
             label="COM_WEBGCLIENTPREVIEW_CONFIG_TEXT_APPROVE"
             description="COM_WEBGCLIENTPREVIEW_CONFIG_TEXT_DESC"
-            default="PLG_SYSTEM_WEBGCLIENTPREVIEW_APPROVE"
+            default=""
+            hint="COM_WEBGCLIENTPREVIEW_CONFIG_TEXT_APPROVE_HINT"
             filter="string"
             showon="approval_enabled:1"
         />
@@ -51,7 +52,8 @@
             type="text"
             label="COM_WEBGCLIENTPREVIEW_CONFIG_TEXT_CHANGES"
             description="COM_WEBGCLIENTPREVIEW_CONFIG_TEXT_DESC"
-            default="PLG_SYSTEM_WEBGCLIENTPREVIEW_CHANGES"
+            default=""
+            hint="COM_WEBGCLIENTPREVIEW_CONFIG_TEXT_CHANGES_HINT"
             filter="string"
             showon="approval_enabled:1"
         />

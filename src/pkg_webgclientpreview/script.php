@@ -11,12 +11,15 @@
  * the manifest does not list) ONLY if it does not exist: an existing key is never replaced.
  *
  * Migration from the old name (0.3.0). Up to 0.2.2 the extension was installed as pkg_webganteprima / com_webganteprima /
- * plugins "webganteprima". The old update channel offers this package; when this script finds the old installation it moves
- * it here: the tables are renamed (rows, codes and copies untouched, so every link already sent keeps its URL), the key is moved
- * without being regenerated (the copies of the links stay readable), options, permissions, enabled state and order of the
- * plugins, the scheduled task, admin menu items and language overrides are carried over; then the old extensions are
- * uninstalled (their uninstall SQL finds no table any more) and their update site goes with them. If a step that the data
- * depend on fails, the old installation is left in place and nothing is deleted.
+ * plugins "webganteprima". The old update channel offers this package. When this script finds the old installation:
+ *  - preflight, before anything is installed, checks what the move needs (old key readable, no different key in the new folder,
+ *    new folder writable, new tables empty); if a check fails the installation stops there and the old installation is unchanged;
+ *  - postflight copies the key (same bytes, never a new key), then renames the tables in one statement (rows, codes and copies
+ *    untouched, so every link already sent keeps its URL) and moves the state of the plugins; if the key or the tables cannot be
+ *    moved, no new key is made, the new plugins stay off and the old installation stays on;
+ *  - then options, permissions, the scheduled task, admin menu items and language overrides are carried over and the old
+ *    extensions are uninstalled (their uninstall SQL finds no table any more) with their update site.
+ * Every step finds what an interrupted run already did: running the update again completes the move.
  */
 
 \defined('_JEXEC') or die;
@@ -48,6 +51,12 @@ return new class () implements InstallerScriptInterface {
     /** True when this package was already installed before this run (an update of the new name). */
     private bool $hadNew = false;
 
+    /** True when the old installation (pkg_webganteprima) is there and has to be moved. */
+    private bool $old = false;
+
+    /** True once the state of the old plugins has gone to the new ones (and the old ones are off). */
+    private bool $pluginsMoved = false;
+
     public function install(InstallerAdapter $adapter): bool
     {
         return true;
@@ -63,12 +72,38 @@ return new class () implements InstallerScriptInterface {
         return true;
     }
 
+    /**
+     * Before anything is installed: if the old installation is there, everything the move depends on is checked first. When a check
+     * fails the installation stops here (Joomla installs nothing), the old installation stays as it is and keeps working.
+     */
     public function preflight(string $type, InstallerAdapter $adapter): bool
     {
+        if ($type !== 'install' && $type !== 'update') {
+            return true;
+        }
+
         try {
             $this->hadNew = $this->extensionId('package', 'pkg_webgclientpreview') > 0;
+            $this->old    = $this->oldInstalled();
         } catch (\Throwable $e) {
             $this->hadNew = false;
+            $this->old    = false;
+        }
+
+        if (!$this->old) {
+            return true;
+        }
+
+        $app = Factory::getApplication();
+        // The texts of the package itself (language/ of the package, loaded by the installer before this point).
+        $app->getLanguage()->load('pkg_webgclientpreview.sys', $adapter->getParent()->getPath('source'));
+
+        try {
+            $this->checkBeforeMove();
+        } catch (\Throwable $e) {
+            $app->enqueueMessage(Text::sprintf('PKG_WEBGCLIENTPREVIEW_MIGRATION_STOPPED', $e->getMessage()), 'error');
+
+            return false;
         }
 
         return true;
@@ -83,14 +118,16 @@ return new class () implements InstallerScriptInterface {
         $app = Factory::getApplication();
         $app->getLanguage()->load(self::NEW_COMPONENT, JPATH_ADMINISTRATOR);
 
-        // The old installation, if any: tables and key first (before a new key could be created), then everything else.
-        $migrated = false;
-
-        if ($this->oldInstalled()) {
+        if ($this->old) {
+            // Key first, then the tables: if either cannot be moved nothing else happens (no new key, the new plugins stay off,
+            // the old installation stays on and keeps every link working); running the update again finishes the move.
             try {
-                $migrated = $this->migrate();
+                $this->migrate();
             } catch (\Throwable $e) {
+                $this->switchNewPlugins(0);
                 $app->enqueueMessage(Text::sprintf('COM_WEBGCLIENTPREVIEW_MIGRATION_FAILED', $e->getMessage()), 'error');
+
+                return false;
             }
         }
 
@@ -102,18 +139,25 @@ return new class () implements InstallerScriptInterface {
             return false;
         }
 
-        $this->registerActionLog(!$this->hadNew);
+        $this->normaliseTexts();
+        $this->registerActionLog(!$this->hadNew || $this->old);
 
-        if ($migrated) {
+        if ($this->old) {
             $this->finishMigration();
 
             return true;
         }
 
-        if ($this->hadNew) {
-            return true;
+        if (!$this->hadNew) {
+            $this->switchNewPlugins(1);
         }
 
+        return true;
+    }
+
+    /** Enabled state of the three new plugins (on for a clean install, off when the move from the old one failed). */
+    private function switchNewPlugins(int $state): void
+    {
         try {
             $db = $this->db();
 
@@ -121,19 +165,18 @@ return new class () implements InstallerScriptInterface {
                 $element = self::NEW_PLUGIN;
                 $query   = $db->createQuery()
                     ->update($db->quoteName('#__extensions'))
-                    ->set($db->quoteName('enabled') . ' = 1')
+                    ->set($db->quoteName('enabled') . ' = :state')
                     ->where($db->quoteName('type') . ' = ' . $db->quote('plugin'))
                     ->where($db->quoteName('folder') . ' = :folder')
                     ->where($db->quoteName('element') . ' = :element')
+                    ->bind(':state', $state, ParameterType::INTEGER)
                     ->bind(':folder', $group)
                     ->bind(':element', $element);
                 $db->setQuery($query)->execute();
             }
         } catch (\Throwable $e) {
-            // Non-fatal: the plugins can be enabled from the Plugins manager.
+            // Non-fatal: the plugins can be switched from the Plugins manager.
         }
-
-        return true;
     }
 
     /* ------------------------------------------------------------------ migration from pkg_webganteprima */
@@ -192,67 +235,159 @@ return new class () implements InstallerScriptInterface {
         return (int) $db->setQuery($db->createQuery()->select('COUNT(*)')->from($db->quoteName($table)))->loadResult();
     }
 
-    /**
-     * Moves the data and the key. False (old installation left as it is, nothing deleted) when the tables or the key cannot be
-     * moved; true when the rest can follow.
-     */
-    private function migrate(): bool
+    private function oldKeyPath(): string
     {
-        $db = $this->db();
+        return JPATH_ADMINISTRATOR . '/components/' . self::OLD_COMPONENT . '/key.php';
+    }
 
-        // 1. Tables. The new component has just created its own, empty: they give way to the old ones (one RENAME, atomic).
-        $renames = [];
+    private function newKeyPath(): string
+    {
+        return JPATH_ADMINISTRATOR . '/components/' . self::NEW_COMPONENT . '/key.php';
+    }
+
+    /** sha256 of a file, or '' when it cannot be read (two failed reads never compare as equal). */
+    private static function fileHash(string $file): string
+    {
+        $hash = is_file($file) && is_readable($file) ? @hash_file('sha256', $file) : false;
+
+        return \is_string($hash) ? $hash : '';
+    }
+
+    private static function sameFile(string $a, string $b): bool
+    {
+        $ha = self::fileHash($a);
+        $hb = self::fileHash($b);
+
+        return $ha !== '' && $hb !== '' && hash_equals($ha, $hb);
+    }
+
+    /** Everything the move needs, checked without writing anything. Throws with the reason. */
+    private function checkBeforeMove(): void
+    {
+        $oldKey = $this->oldKeyPath();
+        $newKey = $this->newKeyPath();
+        $newDir = \dirname($newKey);
+
+        if (is_file($oldKey)) {
+            $code = is_readable($oldKey) ? @file_get_contents($oldKey) : false;
+
+            if (!\is_string($code) || !preg_match("/return '[A-Za-z0-9+\\/=]{40,}';/", $code)) {
+                throw new \RuntimeException('the key of the old installation cannot be read');
+            }
+
+            if (is_file($newKey) && !self::sameFile($oldKey, $newKey)) {
+                throw new \RuntimeException('a different key is already in the folder of the new component');
+            }
+        }
+
+        if (is_dir($newDir) ? !is_writable($newDir) : !is_writable(\dirname($newDir))) {
+            throw new \RuntimeException('the folder of the new component cannot be written');
+        }
 
         foreach (self::OLD_TABLES as $name => $old) {
-            if (!$this->tableExists($old)) {
-                continue;
-            }
-
             $new = self::NEW_TABLES[$name];
 
-            if ($this->tableExists($new)) {
-                if ($this->rows($new) > 0) {
-                    throw new \RuntimeException('table ' . $db->replacePrefix($new) . ' already holds data');
-                }
-
-                $db->setQuery('DROP TABLE ' . $db->quoteName($new))->execute();
+            if ($this->tableExists($old) && $this->tableExists($new) && $this->rows($new) > 0) {
+                throw new \RuntimeException('the table ' . $this->db()->replacePrefix($new) . ' already holds data');
             }
-
-            $renames[] = $db->quoteName($old) . ' TO ' . $db->quoteName($new);
         }
+    }
 
-        if ($renames) {
-            $db->setQuery('RENAME TABLE ' . implode(', ', $renames))->execute();
-        }
+    /**
+     * Moves the key, then the data. Throws (and leaves the old installation as it was) when either cannot be moved. Can be run
+     * again after any interruption: a key already copied and equal, or tables already renamed, are simply found.
+     */
+    private function migrate(): void
+    {
+        $db     = $this->db();
+        $oldKey = $this->oldKeyPath();
+        $newKey = $this->newKeyPath();
 
-        // 2. Key of "Copy link": the very same bytes (an exclusive copy, 0600), never a new key. Without it the copies of the
-        // links already sent could not be read: in that case the old installation stays.
-        $oldKey = JPATH_ADMINISTRATOR . '/components/' . self::OLD_COMPONENT . '/key.php';
-        $newKey = JPATH_ADMINISTRATOR . '/components/' . self::NEW_COMPONENT . '/key.php';
+        // 1. Key of "Copy link": the very same bytes (an exclusive copy, 0600), never a new key.
+        $copied = false;
 
         if (is_file($oldKey)) {
             if (is_file($newKey)) {
-                if (!hash_equals((string) hash_file('sha256', $oldKey), (string) hash_file('sha256', $newKey))) {
-                    throw new \RuntimeException('a different key is already in the new component folder');
+                if (!self::sameFile($oldKey, $newKey)) {
+                    throw new \RuntimeException('a different key is already in the folder of the new component');
                 }
-            } elseif (!$this->moveKey($oldKey, $newKey)) {
-                throw new \RuntimeException('the key could not be moved');
+            } elseif ($this->copyKey($oldKey, $newKey)) {
+                $copied = true;
+            } else {
+                throw new \RuntimeException('the key could not be copied');
             }
         }
 
-        return true;
+        // 2. Tables, in ONE statement (atomic): the empty tables just created by the new component go to a temporary name, the old
+        // ones take the new name. If it fails nothing has moved, and the key copied by this run is removed again.
+        $renames = [];
+        $temp    = [];
+
+        try {
+            foreach (self::OLD_TABLES as $name => $old) {
+                if (!$this->tableExists($old)) {
+                    continue;
+                }
+
+                $new = self::NEW_TABLES[$name];
+
+                if ($this->tableExists($new)) {
+                    if ($this->rows($new) > 0) {
+                        throw new \RuntimeException('the table ' . $db->replacePrefix($new) . ' already holds data');
+                    }
+
+                    $tmp       = $new . '_empty_' . bin2hex(random_bytes(3));
+                    $renames[] = $db->quoteName($new) . ' TO ' . $db->quoteName($tmp);
+                    $temp[]    = $tmp;
+                }
+
+                $renames[] = $db->quoteName($old) . ' TO ' . $db->quoteName($new);
+            }
+
+            if ($renames) {
+                $db->setQuery('RENAME TABLE ' . implode(', ', $renames))->execute();
+            }
+        } catch (\Throwable $e) {
+            if ($copied) {
+                @unlink($newKey);
+            }
+
+            throw $e;
+        }
+
+        // 3. Right away the plugins: the new ones take the state of the old ones and the old ones go off, so that from this moment
+        // the links are served by the new plugin on the new tables (the old plugin would look for tables that are no longer there).
+        if ($renames) {
+            try {
+                $this->movePlugins();
+            } catch (\Throwable $e) {
+                // Done again by finishMigration(); the data have moved, so the move goes on.
+            }
+        }
+
+        // 4. The empty tables that gave way.
+        foreach ($temp as $tmp) {
+            try {
+                if ($this->rows($tmp) === 0) {
+                    $db->setQuery('DROP TABLE ' . $db->quoteName($tmp))->execute();
+                }
+            } catch (\Throwable $e) {
+                // An empty table with a temporary name is harmless.
+            }
+        }
     }
 
     /**
      * An exclusive copy of the key (never a hard link: when Joomla removes the old folder it makes each file 0777 before deleting
-     * it, and a shared inode would take the new key with it). Born 0600, checked byte for byte.
+     * it, and a shared inode would take the new key with it). Born 0600, checked byte for byte; a copy that does not match is
+     * removed.
      */
-    private function moveKey(string $from, string $to): bool
+    private function copyKey(string $from, string $to): bool
     {
         $old = umask(0077);
 
         try {
-            $code = @file_get_contents($from);
+            $code = is_readable($from) ? @file_get_contents($from) : false;
 
             if (!\is_string($code) || $code === '') {
                 return false;
@@ -266,16 +401,15 @@ return new class () implements InstallerScriptInterface {
 
             $written = fwrite($h, $code);
             fclose($h);
+            @chmod($to, 0600);
 
-            if ($written !== \strlen($code)) {
+            if ($written !== \strlen($code) || !self::sameFile($from, $to)) {
                 @unlink($to);
 
                 return false;
             }
 
-            @chmod($to, 0600);
-
-            return hash_equals((string) hash_file('sha256', $from), (string) hash_file('sha256', $to));
+            return true;
         } finally {
             umask($old);
         }
@@ -289,7 +423,7 @@ return new class () implements InstallerScriptInterface {
 
         $steps = [
             'options'     => fn () => $this->copyComponent(),
-            'plugins'     => fn () => $this->copyPlugins(),
+            'plugins'     => fn () => $this->pluginsMoved ? null : $this->movePlugins(true),
             'task'        => fn () => $db->setQuery(
                 $db->createQuery()->update($db->quoteName('#__scheduler_tasks'))
                     ->set($db->quoteName('type') . ' = ' . $db->quote(self::NEW_ROUTINE))
@@ -313,6 +447,15 @@ return new class () implements InstallerScriptInterface {
             $app->enqueueMessage(Text::sprintf('COM_WEBGCLIENTPREVIEW_MIGRATION_FAILED', 'uninstall: ' . $e->getMessage()), 'warning');
         }
 
+        // The old key, if the old folder could not be removed: deleted (it is in the new folder), or at least closed to others.
+        $oldKey = $this->oldKeyPath();
+
+        if (is_file($oldKey) && self::sameFile($oldKey, $this->newKeyPath()) && !@unlink($oldKey)) {
+            @chmod($oldKey, 0600);
+        } elseif (is_file($oldKey)) {
+            @chmod($oldKey, 0600);
+        }
+
         try {
             $this->removeOldChannel();
         } catch (\Throwable $e) {
@@ -322,6 +465,7 @@ return new class () implements InstallerScriptInterface {
         $links   = $this->tableExists(self::NEW_TABLES['links']) ? $this->rows(self::NEW_TABLES['links']) : 0;
         $answers = $this->tableExists(self::NEW_TABLES['responses']) ? $this->rows(self::NEW_TABLES['responses']) : 0;
 
+        $this->normaliseTexts();
         $this->logMigration($links, $answers);
         $app->enqueueMessage(Text::_('COM_WEBGCLIENTPREVIEW_MIGRATED'), 'message');
     }
@@ -373,6 +517,40 @@ return new class () implements InstallerScriptInterface {
                     ->bind(':rules', $rules)
             )->execute();
         }
+    }
+
+    /**
+     * The state of the old plugins goes to the new ones, then the old ones are switched off. With $onlyIfOldOn (a run that did not
+     * rename the tables: an interrupted move run again) nothing happens when the old plugins are already all off, because that run
+     * already moved them.
+     */
+    private function movePlugins(bool $onlyIfOldOn = false): void
+    {
+        $db = $this->db();
+
+        if ($onlyIfOldOn) {
+            $on = (int) $db->setQuery(
+                $db->createQuery()->select('COUNT(*)')->from($db->quoteName('#__extensions'))
+                    ->where($db->quoteName('type') . ' = ' . $db->quote('plugin'))
+                    ->where($db->quoteName('element') . ' = ' . $db->quote(self::OLD_PLUGIN))
+                    ->where($db->quoteName('enabled') . ' = 1')
+            )->loadResult();
+
+            if ($on === 0) {
+                $this->pluginsMoved = true;
+
+                return;
+            }
+        }
+
+        $this->copyPlugins();
+        $db->setQuery(
+            $db->createQuery()->update($db->quoteName('#__extensions'))
+                ->set($db->quoteName('enabled') . ' = 0')
+                ->where($db->quoteName('type') . ' = ' . $db->quote('plugin'))
+                ->where($db->quoteName('element') . ' = ' . $db->quote(self::OLD_PLUGIN))
+        )->execute();
+        $this->pluginsMoved = true;
     }
 
     /** Options, enabled state, order and access of the old plugins. */
@@ -727,6 +905,75 @@ return new class () implements InstallerScriptInterface {
         return true;
     }
 
+    /** True when the links table holds encrypted copies (they were made with a key: a new one would never read them). */
+    private function copiesWithoutKey(): bool
+    {
+        try {
+            if (!$this->tableExists(self::NEW_TABLES['links'])) {
+                return false;
+            }
+
+            $db    = $this->db();
+            $cols  = array_keys($db->getTableColumns(self::NEW_TABLES['links'], true));
+
+            if (!\in_array('token_enc', $cols, true)) {
+                return false;
+            }
+
+            $query = $db->createQuery()->select('COUNT(*)')->from($db->quoteName(self::NEW_TABLES['links']))
+                ->where($db->quoteName('token_enc') . ' IS NOT NULL')
+                ->where($db->quoteName('token_enc') . ' <> ' . $db->quote(''));
+
+            return (int) $db->setQuery($query)->loadResult() > 0;
+        } catch (\Throwable $e) {
+            return true;
+        }
+    }
+
+    /**
+     * The texts of the customer buttons saved as the default language key (older releases saved the key itself as the value):
+     * emptied, so the options show the field empty with the translated text as a hint and the button uses the translated text.
+     * A text written by the site is never touched.
+     */
+    private function normaliseTexts(): void
+    {
+        try {
+            $db     = $this->db();
+            $params = (string) $db->setQuery(
+                $db->createQuery()->select($db->quoteName('params'))->from($db->quoteName('#__extensions'))
+                    ->where($db->quoteName('type') . ' = ' . $db->quote('component'))
+                    ->where($db->quoteName('element') . ' = ' . $db->quote(self::NEW_COMPONENT))
+            )->loadResult();
+            $data = json_decode($params ?: '{}', true);
+
+            if (!\is_array($data)) {
+                return;
+            }
+
+            $changed = false;
+
+            foreach (['approval_text_approve', 'approval_text_changes'] as $name) {
+                if (isset($data[$name]) && \is_string($data[$name]) && preg_match('/^PLG_SYSTEM_WEBG(?:ANTEPRIMA|CLIENTPREVIEW)_(?:APPROVE|CHANGES)$/', trim($data[$name]))) {
+                    $data[$name] = '';
+                    $changed     = true;
+                }
+            }
+
+            if ($changed) {
+                $json = json_encode($data);
+                $db->setQuery(
+                    $db->createQuery()->update($db->quoteName('#__extensions'))
+                        ->set($db->quoteName('params') . ' = :params')
+                        ->where($db->quoteName('type') . ' = ' . $db->quote('component'))
+                        ->where($db->quoteName('element') . ' = ' . $db->quote(self::NEW_COMPONENT))
+                        ->bind(':params', $json)
+                )->execute();
+            }
+        } catch (\Throwable $e) {
+            // Non-fatal: the button shows the translated text anyway.
+        }
+    }
+
     private function ensureKey(): void
     {
         $old = umask(0077);
@@ -736,6 +983,12 @@ return new class () implements InstallerScriptInterface {
             $file = $dir . '/key.php';
 
             if (is_file($file) || !is_dir($dir) || !\function_exists('random_bytes')) {
+                return;
+            }
+
+            // Never a new key while an old one exists (a move still to finish) or while links have copies made with a key that is
+            // missing: a new key would not read them, and the old key, if it comes back, could no longer be put in place.
+            if (is_file($this->oldKeyPath()) || $this->copiesWithoutKey()) {
                 return;
             }
 

@@ -22,6 +22,7 @@ EXT = {
     'plg_system_webgclientpreview': ['language'],
     'plg_pagecache_webgclientpreview': ['language'],
     'plg_task_webgclientpreview': ['language'],
+    'pkg_webgclientpreview': ['language'],
 }
 KEY = re.compile(r'^([A-Z][A-Z0-9_]+)="', re.M)
 errors, warnings = [], []
@@ -57,7 +58,7 @@ used, prefixes = set(), set()
 LIT = re.compile(r"\b((?:COM|PLG)_WEBGCLIENTPREVIEW[A-Z0-9_]*)(_?)['\"]?")
 for p in code_files:
     txt = open(p, encoding='utf-8').read()
-    for m in re.finditer(r"['\">]((?:COM|PLG)_(?:SYSTEM_|PAGECACHE_|TASK_)?WEBGCLIENTPREVIEW[A-Z0-9_]*)(['\"<]?)", txt):
+    for m in re.finditer(r"['\">]((?:COM|PKG|PLG)_(?:SYSTEM_|PAGECACHE_|TASK_)?WEBGCLIENTPREVIEW[A-Z0-9_]*)(['\"<]?)", txt):
         k, close = m.group(1), m.group(2)
         if k.endswith('_') and close in ("'", '"'):
             prefixes.add(k)          # dynamic key: 'PLG_..._LIST_' . $state

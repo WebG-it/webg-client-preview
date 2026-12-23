@@ -71,6 +71,12 @@ final class KeyStore
             return self::load();
         }
 
+        // The key of the old installation (pkg_webganteprima) is still there: the move to this one is not finished, and it brings
+        // that key here. No new key until then (the copies of the links already sent need the old one).
+        if (is_file(JPATH_ADMINISTRATOR . '/components/com_webganteprima/key.php')) {
+            return null;
+        }
+
         if (!is_dir(\dirname($file)) || !is_writable(\dirname($file))) {
             return null;
         }

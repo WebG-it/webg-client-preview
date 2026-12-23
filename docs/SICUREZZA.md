@@ -165,12 +165,24 @@ JSON-LD e le sue meta tag in un `onAfterRender` a priorita' minima: il plugin pu
   `csrf_seed` del link) non dipendono dal nome dell'estensione: con le stesse righe e la stessa chiave tutto continua a valere.
   Provato aggiornando da 0.1.0, 0.1.4, 0.2.1 e 0.2.2 con "Trova aggiornamenti" (`t_upgrade.py`): righe identiche, stessi URL aperti,
   "Copia link" restituisce l'URL inviato, una pagina d'anteprima aperta prima dell'aggiornamento risponde ancora.
-- **Tabelle**: un solo `RENAME TABLE` (atomico) dopo che il componente nuovo e' installato; le tabelle vuote appena create dal
-  componente nuovo lasciano il posto alle vecchie, e se contengono gia' dati la migrazione si ferma senza toccare niente.
-- **Chiave**: copiata byte per byte con creazione esclusiva (`fopen 'xb'`, umask 0077, poi 0600) e controllata con sha256, mai
-  rigenerata. Non un hard link: Joomla, quando cancella la cartella del vecchio componente, porta ogni file a 0777 prima di
-  eliminarlo, e un inode condiviso porterebbe la chiave nuova a 0777 (visto in prova, corretto). Se la chiave non si puo' copiare la
-  vecchia installazione resta dov'e' e non si disinstalla niente: altrimenti con la cartella vecchia sparirebbe la chiave.
+- **Prima di installare (preflight)**: se c'e' la vecchia installazione, lo script controlla senza scrivere niente che la chiave
+  vecchia si legga, che nella cartella nuova non ci sia gia' una chiave diversa, che la cartella del componente nuovo si possa
+  scrivere e che le tabelle nuove, se esistono, siano vuote. Se un controllo fallisce l'aggiornamento si ferma prima di installare
+  qualsiasi cosa (Joomla annulla), con il motivo: la vecchia installazione resta com'era.
+- **Prima la chiave, poi le tabelle**: la chiave e' copiata byte per byte con creazione esclusiva (`fopen 'xb'`, umask 0077, poi
+  0600) e confrontata con sha256 (due letture fallite non valgono come uguali), mai rigenerata. Non un hard link: Joomla, quando
+  cancella la cartella del vecchio componente, porta ogni file a 0777 prima di eliminarlo, e un inode condiviso porterebbe la chiave
+  nuova a 0777 (visto in prova, corretto). Poi un solo `RENAME TABLE`, atomico: le tabelle vuote appena create dal componente nuovo
+  vanno a un nome temporaneo e le vecchie prendono il nome nuovo; le temporanee vuote si eliminano dopo. Se il `RENAME` fallisce si
+  toglie la copia della chiave fatta in quel giro.
+- **Se lo spostamento fallisce dopo l'installazione**: nessuna chiave nuova, i plugin nuovi restano spenti, la vecchia
+  installazione resta accesa con tutti i suoi link, messaggio di errore. Rilanciare l'aggiornamento finisce lo spostamento da
+  qualunque punto si fosse fermato (chiave gia' copiata e uguale, tabelle gia' rinominate: si ritrovano). Provato interrompendo
+  davvero l'installazione dopo il `RENAME` (`t_upgrade.py`, `docs/test-0.3.0.md`).
+- **Mai una chiave nuova al posto di quella vecchia**: lo script e il componente non generano una chiave finche' la chiave vecchia
+  esiste, e lo script non la genera se ci sono copie cifrate senza chiave (sito a cui la chiave e' stata tolta a mano: le copie
+  vecchie restano illeggibili, "Copia link" lo dice; i link nuovi avranno la loro chiave, creata al primo link). Dopo la
+  disinstallazione delle estensioni vecchie, se la chiave vecchia esiste ancora si cancella (o almeno va a 0600).
 - **Disinstallazione delle estensioni vecchie**: con un'istanza separata dell'installatore (non quella che sta installando il
   pacchetto nuovo); la loro SQL di disinstallazione (`DROP TABLE IF EXISTS` dei nomi vecchi) non trova piu' tabelle. Il sito degli
   aggiornamenti vecchio va via con il pacchetto, e se ne restasse uno con l'indirizzo vecchio lo toglie lo script.
@@ -191,6 +203,12 @@ JSON-LD e le sue meta tag in un `onAfterRender` a priorita' minima: il plugin pu
 - Si scrive solo se `com_actionlogs` e' attivo e `com_webgclientpreview` e' fra gli "Eventi da registrare"; l'estensione si aggiunge
   a quell'elenco solo alla prima installazione (o alla migrazione), e un aggiornamento non la rimette se l'amministratore l'ha tolta.
   Un errore del registro non ferma mai l'azione registrata.
+- Le righe senza autore (risposta del cliente, attivita' pianificata) si scrivono con `user_id` 0 vero, con gli stessi campi del core:
+  `addLog()` con utente 0 userebbe l'utente della richiesta (un amministratore collegato che risponde da un'anteprima, o la cui visita
+  fa partire l'attivita', risulterebbe autore). Per queste righe non partono le mail di notifica del registro.
+- **IP del cliente**: se nelle opzioni del Registro attivita' di Joomla e' acceso "Registra indirizzo IP" (`ip_logging`), anche la
+  riga della risposta del cliente registra il suo indirizzo IP, come fa il core per ogni riga. Con l'opzione spenta (predefinito) no.
+
 
 ## Limiti noti, da sapere
 - Il token e' nell'URL: finisce nei log del server e, se il sito ha Analytics o Umami, nel report della pagina visitata dal cliente.

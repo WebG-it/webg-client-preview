@@ -118,6 +118,18 @@ def main():
     check('...customer answers: user id 0, no username, no comment', all(l.split('\t')[1] == '0' and 'username' not in l for l in ans) and 'commento riservato' not in L, str([a[:120] for a in ans]))
     check('...never a token, a link with wgp= or the key in the log', token not in L and t2 not in L and 'wgp=' not in L and 'key.php' not in L)
 
+    # an administrator logged in on the site who answers from a preview is NOT written as the author (user id 0)
+    fs = Bk.Sess(); fs.headers.update(Bk.H)
+    lp = fs.get(Bk.BASE + '/index.php?option=com_users&view=login').text
+    ret = re.search(r'name="return" value="([^"]*)"', lp)
+    fs.post(Bk.BASE + '/index.php?option=com_users&task=user.login', data={'username': os.environ['WGP_USER'], 'password': os.environ['WGP_PASS'], 'return': ret.group(1) if ret else '', Bk.form_token(lp): '1'})
+    logged = 'task=user.logout' in fs.get(Bk.BASE + '/index.php?option=com_users&view=login').text or 'Log out' in fs.get(Bk.BASE + '/index.php?option=com_users&view=login').text
+    html = fs.get(Bk.BASE + path).text
+    fs.post(Bk.BASE + path, data={'wgp_do': 'changes', 'wgp_csrf': Ap.csrf_of(html), 'wgp_comment': 'da amministratore collegato'}, allow_redirects=False)
+    time.sleep(1)
+    last = [l for l in logs().splitlines() if 'LOG_ANSWER' in l][-1]
+    check('an administrator logged in on the site who answers is written as the customer (user id 0)', logged and len([l for l in logs().splitlines() if 'LOG_ANSWER' in l]) == 3 and last.split('\t')[1] == '0', 'logged in %s | %s' % (logged, last[:80]))
+
     # trash: one line with the count
     T.sql("UPDATE jp_content SET state=0 WHERE id=%d" % B)
     tb = Bk.form_token(s.get(win % B).text)
@@ -139,6 +151,12 @@ def main():
     out2 = cli('scheduler:run', '--id=' + tid)
     tl = [l for l in logs().splitlines() if 'LOG_TASK_CLEANUP' in l]
     check('scheduled task: one summary line for a run that closed links, none for an empty run', len(tl) == 1 and '"closed":"1"' in tl[0], (str(tl)[:160] + ' ' + out1.strip()[-80:]))
+    # the same task started from the administrator (Run Test, a visit of a logged-in administrator): still user id 0
+    T.sql("UPDATE jp_webgclientpreview_links SET expires=DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 HOUR) WHERE article_id=%d AND state='active'" % A)
+    rt = Bk.form_token(s.get(admin + '?option=com_scheduler&view=tasks').text)
+    s.get(admin + '?option=com_ajax&format=json&plugin=RunSchedulerTest&group=system&id=%s&%s=1' % (tid, rt))
+    tl = [l for l in logs().splitlines() if 'LOG_TASK_CLEANUP' in l]
+    check('scheduled task started by a logged-in administrator: the line has user id 0', len(tl) == 2 and all(l.split('\t')[1] == '0' for l in tl), str([l[:60] for l in tl]))
     T.sql("DELETE FROM jp_scheduler_tasks WHERE id=%s" % tid)
 
     # options: logged by the core (com_config)

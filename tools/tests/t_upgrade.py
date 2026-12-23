@@ -280,8 +280,9 @@ def main():
         check('the overview shows the old answers and its new title', 'motivo vecchio uno' in ov and 'Preview links and customer answers' in ov)
 
     params_after = json.loads(T.sql("SELECT params FROM jp_extensions WHERE element='com_webgclientpreview' AND type='component'").strip())
-    renamed = lambda v: v.replace('WEBGANTEPRIMA', 'WEBGCLIENTPREVIEW') if isinstance(v, str) and re.match(r'^(COM|PLG_[A-Z]+)_WEBGANTEPRIMA', v) else v
-    check('component options carried over (old language keys renamed)', all(params_after.get(k) == renamed(v) for k, v in params_before.items()) and params_after.get('default_days') == 7 and 'WEBGANTEPRIMA' not in json.dumps(params_after), str({k: params_after.get(k) for k in ('default_days', 'max_days', 'approval_enabled')}))
+    # the default texts saved as language keys become empty (the translated text is used); anything else is copied as it is
+    renamed = lambda k, v: '' if k in ('approval_text_approve', 'approval_text_changes') and re.match(r'^PLG_SYSTEM_WEBGANTEPRIMA_(APPROVE|CHANGES)$', str(v)) else (v.replace('WEBGANTEPRIMA', 'WEBGCLIENTPREVIEW') if isinstance(v, str) and re.match(r'^(COM|PLG_[A-Z]+)_WEBGANTEPRIMA', v) else v)
+    check('component options carried over (default button texts saved as keys become empty)', all(params_after.get(k) == renamed(k, v) for k, v in params_before.items()) and params_after.get('default_days') == 7 and 'WEBGANTEPRIMA' not in json.dumps(params_after) and 'WEBGCLIENTPREVIEW' not in json.dumps(params_after), str({k: params_after.get(k) for k in ('default_days', 'max_days', 'approval_enabled')}))
     rules = T.sql("SELECT rules FROM jp_assets WHERE name='com_webgclientpreview'").strip()
     check('permissions of the component carried over', json.loads(rules) == {'core.manage': {'6': 1}, 'core.admin': {'7': 1}}, rules)
     plg_after = T.sql("SELECT folder, enabled, ordering, access, params FROM jp_extensions WHERE type='plugin' AND element='webgclientpreview' ORDER BY folder")
@@ -329,4 +330,5 @@ def main():
     sys.exit(0 if all(results) else 1)
 
 
-main()
+if __name__ == '__main__':
+    main()

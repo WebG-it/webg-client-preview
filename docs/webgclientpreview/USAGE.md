@@ -68,8 +68,9 @@ The page is never indexed by search engines, never cached, and sends no referrer
 - **Sender of the notification mails** and **Sender name**: optional; empty means the sender of the site. Use an address your
   server may send for (SPF and DKIM of its domain).
 - **Answers per link per hour** and **Mails per hour cap for the whole site**: limits against abuse.
-- **Text of the Approve button** and **Text of the Ask for changes button**: your own words, or the language overrides of
-  Joomla (keys `PLG_SYSTEM_WEBGCLIENTPREVIEW_APPROVE` and `PLG_SYSTEM_WEBGCLIENTPREVIEW_CHANGES`).
+- **Text of the Approve button** and **Text of the Ask for changes button**: empty by default (the translated text is shown
+  as a hint and used on the page); type your own words, or change the default with the language overrides of Joomla (keys
+  `PLG_SYSTEM_WEBGCLIENTPREVIEW_APPROVE` and `PLG_SYSTEM_WEBGCLIENTPREVIEW_CHANGES`).
 
 The notification email says which article, the outcome, the comment and has an **Open** link to the article in the
 administrator (the address of the site must be set in *live_site* for that link).

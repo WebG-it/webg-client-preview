@@ -90,8 +90,8 @@ final class ApprovalStore
             'per_hour' => max(1, min(60, (int) $params->get('approval_per_hour', 5))),
             'site_mails_per_hour' => max(1, min(500, (int) $params->get('site_mails_per_hour', self::SITE_MAILS_PER_HOUR))),
             // Button labels: a language constant (the default) or any text typed in the options; empty means the default.
-            'text_approve' => trim((string) $params->get('approval_text_approve', '')) ?: 'PLG_SYSTEM_WEBGCLIENTPREVIEW_APPROVE',
-            'text_changes' => trim((string) $params->get('approval_text_changes', '')) ?: 'PLG_SYSTEM_WEBGCLIENTPREVIEW_CHANGES',
+            'text_approve' => self::buttonText((string) $params->get('approval_text_approve', ''), 'APPROVE'),
+            'text_changes' => self::buttonText((string) $params->get('approval_text_changes', ''), 'CHANGES'),
         ];
     }
 
@@ -120,6 +120,21 @@ final class ApprovalStore
     }
 
     /** The value of the hidden field: bound to the token of the link, to the seed of that link and to the hour. */
+    /**
+     * The text of a customer button: the own text of the options, or (empty, or the default key saved as a value by an older
+     * release) the language key of the plugin, translated for each language and changeable with the language overrides.
+     */
+    private static function buttonText(string $value, string $which): string
+    {
+        $value = trim($value);
+
+        if ($value === '' || preg_match('/^PLG_SYSTEM_WEBG(?:ANTEPRIMA|CLIENTPREVIEW)_(?:APPROVE|CHANGES)$/', $value)) {
+            return 'PLG_SYSTEM_WEBGCLIENTPREVIEW_' . $which;
+        }
+
+        return $value;
+    }
+
     public static function csrf(string $seed, string $token, int $offset = 0): string
     {
         return hash_hmac('sha256', 'wgp-answer|' . $token . '|' . self::window($offset), $seed);

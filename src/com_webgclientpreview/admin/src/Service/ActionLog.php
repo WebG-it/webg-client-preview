@@ -20,6 +20,8 @@ namespace WebG\Component\Webgclientpreview\Administrator\Service;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\User\User;
+use Joomla\Database\DatabaseInterface;
+use Joomla\Utilities\IpHelper;
 
 final class ActionLog
 {
@@ -40,6 +42,37 @@ final class ActionLog
         } catch (\Throwable $e) {
             return false;
         }
+    }
+
+    /**
+     * A line with no author: the customer of a preview link or the scheduled task. ActionlogModel::addLog() with user 0 takes the
+     * user of the request (an administrator answering from a preview he opened himself, or whose visit started the task, would be
+     * written as the author), so the row is written here with user_id 0, with the same fields and the same IP rule as the core.
+     */
+    private static function addAnonymous(array $message, string $key): void
+    {
+        $params = ComponentHelper::getParams('com_actionlogs');
+        $ip     = 'COM_ACTIONLOGS_DISABLED';
+
+        if ($params->get('ip_logging', 0)) {
+            $ip = IpHelper::getIp();
+
+            if (!filter_var($ip, FILTER_VALIDATE_IP)) {
+                $ip = 'COM_ACTIONLOGS_IP_INVALID';
+            }
+        }
+
+        $row = (object) [
+            'message_language_key' => $key,
+            'message'              => json_encode($message),
+            'log_date'             => (string) Factory::getDate(),
+            'extension'            => self::CONTEXT,
+            'user_id'              => 0,
+            'item_id'              => isset($message['id']) ? (int) $message['id'] : 0,
+            'ip_address'           => $ip,
+        ];
+
+        Factory::getContainer()->get(DatabaseInterface::class)->insertObject('#__action_logs', $row);
     }
 
     /**
@@ -70,11 +103,17 @@ final class ActionLog
                 $message[$name] = \is_scalar($value) ? (string) $value : '';
             }
 
+            if ($user === null || (int) $user->id < 1) {
+                self::addAnonymous($message, $key);
+
+                return;
+            }
+
             $model = Factory::getApplication()->bootComponent('com_actionlogs')->getMVCFactory()
                 ->createModel('Actionlog', 'Administrator', ['ignore_request' => true]);
 
             if ($model !== null) {
-                $model->addLog([$message], $key, self::CONTEXT, $user !== null ? (int) $user->id : 0);
+                $model->addLog([$message], $key, self::CONTEXT, (int) $user->id);
             }
         } catch (\Throwable $e) {
             // The log is a record: the action itself has already been done and must not fail because of it.
