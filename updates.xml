@@ -14,7 +14,7 @@
         <downloads>
             <downloadurl type="full" format="zip">https://raw.githubusercontent.com/WebG-it/webg-client-preview/main/dist/pkg_webgclientpreview-0.3.0.zip</downloadurl>
         </downloads>
-        <sha256>58a950e0d8f35b69ac080863d8dce6a79ed93c757080cbb96c7822587d4d9460</sha256>
+        <sha256>38f5aeee163e9979fced2cd19145866b859d1fd5bcb0833b61e7e453ebdb59bf</sha256>
         <tags>
             <tag>stable</tag>
         </tags>
