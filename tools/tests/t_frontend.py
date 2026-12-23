@@ -23,7 +23,7 @@ def new_token():
 
 def seed(article, token, days=15):
     h = hashlib.sha256(token.encode()).hexdigest()
-    sql("INSERT INTO jp_webganteprima_links (article_id,token_hash,label,created,created_by,expires) VALUES (%d,'%s','test',UTC_TIMESTAMP(),709,DATE_ADD(UTC_TIMESTAMP(),INTERVAL %d DAY))" % (article, h, days))
+    sql("INSERT INTO jp_webgclientpreview_links (article_id,token_hash,label,created,created_by,expires) VALUES (%d,'%s','test',UTC_TIMESTAMP(),709,DATE_ADD(UTC_TIMESTAMP(),INTERVAL %d DAY))" % (article, h, days))
     return h
 
 
@@ -59,7 +59,7 @@ def norm(body):
 
 
 def main():
-    sql("DELETE FROM jp_webganteprima_links WHERE %s" % SC)
+    sql("DELETE FROM jp_webgclientpreview_links WHERE %s" % SC)
     A, B = IDS['A'], IDS['B']
 
     # baseline: what any visitor gets for an unpublished article
@@ -76,7 +76,7 @@ def main():
     check('valid token: Referrer-Policy no-referrer', h.get('referrer-policy') == 'no-referrer', h.get('referrer-policy', ''))
     check('valid token: Cache-Control no-store', 'no-store' in h.get('cache-control', ''), h.get('cache-control', ''))
     check('valid token: no session cookie giving rights', 'set-cookie' not in h or 'joomla_user_state=logged_in' not in h.get('set-cookie', ''), h.get('set-cookie', '-')[:60])
-    used = sql("SELECT uses FROM jp_webganteprima_links WHERE article_id=%d" % A).strip()
+    used = sql("SELECT uses FROM jp_webgclientpreview_links WHERE article_id=%d" % A).strip()
     check('valid token: use counted', used == '1', used)
     hits = sql("SELECT hits FROM jp_content WHERE id=%d" % A).strip()
     check('valid token: article hit counter untouched by the preview', hits == hits_before, '%s -> %s' % (hits_before, hits))
@@ -96,7 +96,7 @@ def main():
         check('the page itself still works', s == 200 and 'wgp-banner' in b)
     finally:
         sql("UPDATE jp_content SET introtext='%s' WHERE id=%d" % (orig.replace("\\", "\\\\").replace("'", "''"), A))
-        sql("DELETE FROM jp_webganteprima_links WHERE %s" % SC)
+        sql("DELETE FROM jp_webgclientpreview_links WHERE %s" % SC)
 
     # JSON-LD with the five forms of the separator: no token left, no separator left behind
     tj = new_token(); seed(A, tj)
@@ -116,7 +116,7 @@ def main():
         check('JSON-LD: nothing but the parameter was cut', ('catid=2"' in ld) and ('?z=1"' in ld) and ('r0"' in ld or '\\/r0' in ld) and not re.search(r'(&amp;|&|%26|u0026|u0026amp;)"', ld), '')
     finally:
         sql("UPDATE jp_content SET introtext='%s' WHERE id=%d" % (orig.replace("\\", "\\\\").replace("'", "''"), A))
-        sql("DELETE FROM jp_webganteprima_links WHERE %s" % SC)
+        sql("DELETE FROM jp_webgclientpreview_links WHERE %s" % SC)
 
     # the token does not open other content
     s, h, b = get(url(B, t))
@@ -167,7 +167,7 @@ def main():
     t5 = new_token(); seed(A, t5, days=-1)
     s, h, b = get(url(A, t5))
     check('expired token: 404', s == 404 and 'Testo segreto A' not in b)
-    sql("DELETE FROM jp_webganteprima_links WHERE article_id=%d" % A)
+    sql("DELETE FROM jp_webgclientpreview_links WHERE article_id=%d" % A)
     s, h, b = get(url(A, t))
     check('revoked token: 404', s == 404 and 'Testo segreto A' not in b)
 
@@ -180,13 +180,13 @@ def main():
     # neighbours: Page Navigation must not name other drafts of the category
     sql("UPDATE jp_content SET attribs='%s' WHERE id IN (%d,%d,%d,%d)" % ('{"show_item_navigation":"1"}', A, B, IDS['FUT'], IDS['PUB']))
     try:
-        sql("DELETE FROM jp_webganteprima_links WHERE %s" % SC)
+        sql("DELETE FROM jp_webgclientpreview_links WHERE %s" % SC)
         tn = new_token(); seed(A, tn)
         s, h, b = get(url(A, tn))
         check('preview page does not name other drafts (Page Navigation on)', s == 200 and 'Testo segreto A' in b and 'WGP bozza B' not in b and 'WGP programmato' not in b and 'pagenavigation' not in b, 'status %s' % s)
     finally:
         sql("UPDATE jp_content SET attribs='{}' WHERE id IN (%d,%d,%d,%d)" % (A, B, IDS['FUT'], IDS['PUB']))
-        sql("DELETE FROM jp_webganteprima_links WHERE %s" % SC)
+        sql("DELETE FROM jp_webgclientpreview_links WHERE %s" % SC)
 
     # trashed (-2): refused. archived (2): visible, so no banner, no grant
     sql("UPDATE jp_content SET state=-2 WHERE id=%d" % B)
@@ -199,13 +199,13 @@ def main():
     s, h, b = get(url(IDS['PUB'], ta))
     check('archived article: normal page, no banner, no preview headers', s == 200 and 'wgp-banner' not in b and h.get('referrer-policy') != 'no-referrer')
     sql("UPDATE jp_content SET state=1 WHERE id=%d" % IDS['PUB'])
-    sql("DELETE FROM jp_webganteprima_links WHERE %s" % SC)
+    sql("DELETE FROM jp_webgclientpreview_links WHERE %s" % SC)
 
     # stored value is a hash, never the token
     t6 = new_token(); seed(A, t6)
-    stored = sql("SELECT GROUP_CONCAT(token_hash) FROM jp_webganteprima_links WHERE %s" % SC)
+    stored = sql("SELECT GROUP_CONCAT(token_hash) FROM jp_webgclientpreview_links WHERE %s" % SC)
     check('database holds only hashes', t6 not in stored and hashlib.sha256(t6.encode()).hexdigest() in stored)
-    sql("DELETE FROM jp_webganteprima_links WHERE %s" % SC)
+    sql("DELETE FROM jp_webgclientpreview_links WHERE %s" % SC)
 
     print('\n%d/%d passed' % (sum(results), len(results)))
     sys.exit(0 if all(results) else 1)

@@ -7,7 +7,7 @@ check()) run through a small harness (mock/jed_harness.php) inside a real Joomla
 JED unpacks it (the package, and every extension inside it unpacked under packages/<name>/).
 
 Usage:
-  python tools/e2e/jed_check.py [--zip dist/pkg_webganteprima-X.zip] [--containers wgbtest-5-j wgbtest-6-j] [--sha <jedchecker commit>] [--max-errors 0]
+  python tools/e2e/jed_check.py [--zip dist/pkg_webgclientpreview-X.zip] [--containers wgbtest-5-j wgbtest-6-j] [--sha <jedchecker commit>] [--max-errors 0]
 Writes docs/jed-<version>-J<major>.md and exits 1 when the errors exceed --max-errors.
 Needs: docker, the test containers up (the prove site), network access to github.com (to fetch the checker).
 """
@@ -24,12 +24,12 @@ def sh(cmd, timeout=900):
 
 
 def http(url):
-    req = urllib.request.Request(url, headers={'User-Agent': 'webganteprima-jed-check'})
+    req = urllib.request.Request(url, headers={'User-Agent': 'webgclientpreview-jed-check'})
     return urllib.request.urlopen(req, timeout=120).read()
 
 
 def newest_zip():
-    zips = sorted(glob.glob(os.path.join(ROOT, 'dist', 'pkg_webganteprima-*.zip')), key=lambda p: [int(x) for x in re.findall(r'\d+', os.path.basename(p))])
+    zips = sorted(glob.glob(os.path.join(ROOT, 'dist', 'pkg_webgclientpreview-*.zip')), key=lambda p: [int(x) for x in re.findall(r'\d+', os.path.basename(p))])
     return zips[-1]
 
 
@@ -85,7 +85,7 @@ def main():
     ap.add_argument('--max-errors', type=int, default=0)
     a = ap.parse_args()
     zpath = os.path.abspath(a.zip) if a.zip else newest_zip()
-    ver = re.search(r'pkg_webganteprima-([0-9][0-9A-Za-z.\-]*?)\.zip', zpath).group(1)
+    ver = re.search(r'pkg_webgclientpreview-([0-9][0-9A-Za-z.\-]*?)\.zip', zpath).group(1)
     tmp = tempfile.mkdtemp(prefix='jedcheck_')
     try:
         pkgdir = os.path.join(tmp, 'pkg')
@@ -115,7 +115,7 @@ def main():
                 continue
             d = json.loads(m.group(1))
             voci = [re.sub(r'COM_JEDCHECKER_[A-Z0-9_]+(?:#\d+)?', lambda x: lm.get(x.group(0), x.group(0)), v.replace('/tmp/jedpkg', '')) for v in d['voci']]
-            lines = ['# JED Checker report: WebG Anteprima clienti %s' % ver, '',
+            lines = ['# JED Checker report: WebG Client Preview %s' % ver, '',
                      'Checker: joomla-extensions/jedchecker develop, commit %s (%d rules). Joomla %s, PHP %s. Package: %s.' % (sha[:7], len(d['regole']), jver, php, os.path.basename(zpath)), '',
                      '**%d errors, %d warnings, %d compatibility notes, %d rule exceptions.**' % (d['errori'], d['avvisi'], d['compat'], d.get('eccezioni', 0)), '']
             for v in voci:

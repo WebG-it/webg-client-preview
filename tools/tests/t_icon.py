@@ -18,9 +18,9 @@ def check(name, ok, info=''):
 
 
 def options(**kw):
-    cur = json.loads(T.sql("SELECT params FROM jp_extensions WHERE element='com_webganteprima' AND type='component'").strip() or '{}')
+    cur = json.loads(T.sql("SELECT params FROM jp_extensions WHERE element='com_webgclientpreview' AND type='component'").strip() or '{}')
     cur.update(kw)
-    T.sql("UPDATE jp_extensions SET params='%s' WHERE element='com_webganteprima' AND type='component'" % json.dumps(cur).replace("'", "''"))
+    T.sql("UPDATE jp_extensions SET params='%s' WHERE element='com_webgclientpreview' AND type='component'" % json.dumps(cur).replace("'", "''"))
 
 
 def icons(html):
@@ -37,11 +37,11 @@ def list_page(s):
 
 def main():
     A, B, FUT, PUB, CATNP, REG = (T.IDS[k] for k in ('A', 'B', 'FUT', 'PUB', 'CATNP', 'REG'))
-    saved = T.sql("SELECT params FROM jp_extensions WHERE element='com_webganteprima' AND type='component'").strip()
+    saved = T.sql("SELECT params FROM jp_extensions WHERE element='com_webgclientpreview' AND type='component'").strip()
     # the articles of the test were written straight into the database: the list of Joomla only shows articles that have a workflow stage
     for aid in (A, B, FUT, PUB, CATNP, REG):
         T.sql("INSERT IGNORE INTO jp_workflow_associations (item_id, stage_id, extension) VALUES (%d, 1, 'com_content.article')" % aid)
-    T.sql("DELETE FROM jp_webganteprima_links WHERE %s" % T.SC)
+    T.sql("DELETE FROM jp_webgclientpreview_links WHERE %s" % T.SC)
     s, ok = Bk.login(os.environ['WGP_USER'], os.environ['WGP_PASS'])
     try:
         options(list_icon_enabled=1, approval_enabled=1)
@@ -68,10 +68,10 @@ def main():
         check('colour: no link yet', ic[A][0] == colours['none'])
         t = T.new_token(); T.seed(A, t)
         check('colour: an active link', icons(list_page(s))[A][0] == colours['active'])
-        T.sql("UPDATE jp_webganteprima_links SET approval_status='approved', approval_at=UTC_TIMESTAMP() WHERE article_id=%d" % A)
+        T.sql("UPDATE jp_webgclientpreview_links SET approval_status='approved', approval_at=UTC_TIMESTAMP() WHERE article_id=%d" % A)
         check('colour: approved by the customer', icons(list_page(s))[A][0] == colours['approved'])
         t2 = T.new_token(); T.seed(A, t2)
-        T.sql("UPDATE jp_webganteprima_links SET approval_status='changes', approval_at=UTC_TIMESTAMP() WHERE article_id=%d ORDER BY id DESC LIMIT 1" % A)
+        T.sql("UPDATE jp_webgclientpreview_links SET approval_status='changes', approval_at=UTC_TIMESTAMP() WHERE article_id=%d ORDER BY id DESC LIMIT 1" % A)
         check('colour: changes requested (wins over approved)', icons(list_page(s))[A][0] == colours['changes'])
         check('the other articles keep their own state', icons(list_page(s))[B][0] == colours['none'])
 
@@ -82,7 +82,7 @@ def main():
         T.sql("SET GLOBAL general_log=1")
         list_page(s)
         T.sql("SET GLOBAL general_log=0")
-        log = T.sql("SELECT argument FROM mysql.general_log WHERE command_type='Execute' AND argument LIKE '%webganteprima_links%' AND argument NOT LIKE '%general_log%'")
+        log = T.sql("SELECT argument FROM mysql.general_log WHERE command_type='Execute' AND argument LIKE '%webgclientpreview_links%' AND argument NOT LIKE '%general_log%'")
         n = len([x for x in log.split('\n') if x.strip()])
         check('one query on the links table for the whole page (not one per row)', n == 1, '%d queries' % n)
 
@@ -139,7 +139,7 @@ def main():
             frame = None
             for _ in range(60):
                 for f in page.frames:
-                    if 'com_webganteprima' in f.url and 'article_id=%d' % A in f.url:
+                    if 'com_webgclientpreview' in f.url and 'article_id=%d' % A in f.url:
                         frame = f
                 if frame:
                     break
@@ -152,9 +152,9 @@ def main():
     except SystemExit:
         raise
     finally:
-        T.sql("UPDATE jp_extensions SET params='%s' WHERE element='com_webganteprima' AND type='component'" % saved.replace("'", "''"))
+        T.sql("UPDATE jp_extensions SET params='%s' WHERE element='com_webgclientpreview' AND type='component'" % saved.replace("'", "''"))
         T.sql("UPDATE jp_content SET state=1, publish_down=NULL WHERE id=%d" % PUB)
-        T.sql("DELETE FROM jp_webganteprima_links WHERE %s" % T.SC)
+        T.sql("DELETE FROM jp_webgclientpreview_links WHERE %s" % T.SC)
     print('\n%d/%d passed' % (sum(results), len(results)))
     sys.exit(0 if all(results) else 1)
 

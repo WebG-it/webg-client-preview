@@ -14,7 +14,7 @@ def check(name, ok, info=''):
 
 
 def php(code):
-    pre = 'define("_JEXEC",1); require "/var/www/html/administrator/components/com_webganteprima/src/Service/ApprovalMail.php"; use WebG\\Component\\Webganteprima\\Administrator\\Service\\ApprovalMail as M; '
+    pre = 'define("_JEXEC",1); require "/var/www/html/administrator/components/com_webgclientpreview/src/Service/ApprovalMail.php"; use WebG\\Component\\Webgclientpreview\\Administrator\\Service\\ApprovalMail as M; '
     r = subprocess.run(['sudo', 'docker', 'exec', '-u', 'www-data', C, 'php', '-r', pre + code], capture_output=True, text=True)
     return r.stdout.strip() + r.stderr.strip()
 

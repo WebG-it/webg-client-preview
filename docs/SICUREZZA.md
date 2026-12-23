@@ -1,7 +1,7 @@
 # Sicurezza di WebG Client Preview (0.2.2)
 
-Documento per la revisione di sicurezza. Il codice e' piccolo: `src/com_webganteprima/admin/src/Service/` (token,
-accesso), `src/plg_system_webganteprima/src/` (servire l'anteprima), `Controller/LinkController.php` (creare e revocare).
+Documento per la revisione di sicurezza. Il codice e' piccolo: `src/com_webgclientpreview/admin/src/Service/` (token,
+accesso), `src/plg_system_webgclientpreview/src/` (servire l'anteprima), `Controller/LinkController.php` (creare e revocare).
 
 ## Token
 - 32 byte da `random_bytes()`, base64url, 43 caratteri. Non e' firmato: non si usa il segreto di Joomla, quindi niente
@@ -20,7 +20,7 @@ Richiesta di Marco: poter ricopiare un link gia' generato. Il compromesso, detto
 - Cifratura: libsodium `sodium_crypto_secretbox` (estensione nativa o, dove manca, la libreria sodium_compat che Joomla carica da solo: stesse funzioni, stesso formato; solo `sodium_memzero` esiste solo nativo, e dalla 0.1.4 si usa solo li, altrimenti la variabile si sovrascrive; un errore dello strato di cifratura non lascia righe a meta': il link nasce senza copia o non si scrive niente), nonce casuale di 24 byte per riga, in `token_enc` (base64 di nonce e testo cifrato).
   Il testo in chiaro e' `<id articolo>|<token>`: una colonna spostata su un'altra riga o articolo non si apre; dopo l'apertura si
   controlla anche che lo sha256 sia quello della riga.
-- Chiave: 32 byte casuali, **non** il segreto di Joomla e non nel database, in `administrator/components/com_webganteprima/key.php`
+- Chiave: 32 byte casuali, **non** il segreto di Joomla e non nel database, in `administrator/components/com_webgclientpreview/key.php`
   (file PHP che esce subito fuori da Joomla, permessi 0600). Creata dallo script del pacchetto all'installazione e all'aggiornamento
   solo se manca; non e' nel manifest, quindi aggiornamenti e reinstallazioni non la toccano ne' la cancellano. Letta come testo (non
   `include`: nessuna copia in opcache puo' servire una chiave vecchia dopo una sostituzione). Se il file manca se ne crea una nuova:
@@ -68,7 +68,7 @@ rendono inutile il tentativo a caso; un limite di frequenza si puo' aggiungere i
 ## Pagina di anteprima
 `X-Robots-Tag` e meta robots `noindex, nofollow, noarchive`, `Referrer-Policy: no-referrer` (+ meta referrer),
 `Cache-Control: no-store`, `allowCache(false)`, cache di Joomla (conservativa/progressiva) spenta per la richiesta, plugin
-`pagecache` che esclude ogni URL con `wgp` dalla Page Cache. **Il plugin "Page Cache - WebG Anteprima clienti" deve restare
+`pagecache` che esclude ogni URL con `wgp` dalla Page Cache. **Il plugin "Page Cache - WebG Client Preview" deve restare
 attivo**: senza, con "System - Page Cache" acceso la pagina d'anteprima viene messa in cache (per Joomla l'utente resta un guest)
 e, dopo la revoca o la scadenza, lo stesso URL continuerebbe a mostrare l'articolo fino alla fine della cache (provato: `t_cache.py
 --without-pagecache-plugin` fallisce, col plugin passa). Il pacchetto lo attiva da solo all'installazione; non va spento,
@@ -134,8 +134,8 @@ Un'ulteriore cintura possibile, non messa: rifiutare un POST con `Origin` di un 
 rischierebbe di rifiutare il cliente vero per non fermare nessun attacco in piu'.
 
 ## Un difetto della 0.1.0, trovato il 22-12-2026
-Il pulsante "Copia" non faceva niente: lo script non veniva caricato, perche' l'asset puntava a `com_webganteprima/js/copy.js` mentre
-Joomla aggiunge da solo la cartella `js/` (l'URI giusto e' `com_webganteprima/copy.js`) e, per un asset non risolto, non scrive niente
+Il pulsante "Copia" non faceva niente: lo script non veniva caricato, perche' l'asset puntava a `com_webgclientpreview/js/copy.js` mentre
+Joomla aggiunge da solo la cartella `js/` (l'URI giusto e' `com_webgclientpreview/copy.js`) e, per un asset non risolto, non scrive niente
 e non da errore. Ora lo prova un browser vero (`t_copy.py`, Chromium) aprendo la finestra dalla barra dell'articolo.
 
 ## Risposta del cliente (0.2.0, facoltativa, spenta di default)
@@ -145,7 +145,7 @@ Il modulo "Approvo / Chiedi modifiche" e' pubblico, quindi ogni controllo e' sul
 - valore anti-CSRF senza sessione: HMAC-SHA256 del codice del link con un seme casuale per link (colonna `csrf_seed`) e l'ora corrente (valgono l'ora in corso e la precedente); un valore preso da un altro link o da un altro codice non vale;
 - azione ammessa solo `approve` o `changes`; commento di solo testo (tag tolti, caratteri di controllo tolti, al massimo 1500 caratteri), obbligatorio (almeno 3 caratteri) per le modifiche; il testo e' escapato in ogni uscita (finestra, panoramica, mail in testo semplice);
 - nessun dato del cliente entra nelle intestazioni della mail: l'oggetto ha solo il titolo dell'articolo, senza a capo e senza tag; gli indirizzi si validano e non possono contenere a capo (provato con una mail vera catturata: nessun Bcc, un solo Subject);
-- limite di risposte per link all'ora (5 di default, si cambia nelle opzioni), **atomico dalla 0.2.1**: il conteggio e la registrazione sono un solo passo in una transazione con la riga del link bloccata (`SELECT ... FOR UPDATE`), quindi 50 risposte simultanee danno esattamente 5 righe e 5 mail (provato, `t_race.py`); vale l'ultima risposta, tutte restano nello storico (tabella `#__webganteprima_responses`), che e' tagliato a 100 risposte per link (le piu' vecchie si cancellano) e, dalla 0.2.2, resta anche quando il link si chiude (va via solo con la pulizia dello storico, dopo i mesi delle opzioni); la mail parte dopo la risposta (303 a corpo vuoto, connessione chiusa con `fastcgi_finish_request` o `litespeed_finish_request`, `ignore_user_abort(true)` dall'inizio: anche se il cliente chiude la pagina subito la risposta si salva e la mail parte, provato; timeout breve; se la mail non parte resta una riga nel log del componente, `administrator/logs/com_webganteprima.php`, senza testi del cliente): un mail server lento non trattiene il cliente e non puo' mai bloccare la risposta;
+- limite di risposte per link all'ora (5 di default, si cambia nelle opzioni), **atomico dalla 0.2.1**: il conteggio e la registrazione sono un solo passo in una transazione con la riga del link bloccata (`SELECT ... FOR UPDATE`), quindi 50 risposte simultanee danno esattamente 5 righe e 5 mail (provato, `t_race.py`); vale l'ultima risposta, tutte restano nello storico (tabella `#__webgclientpreview_responses`), che e' tagliato a 100 risposte per link (le piu' vecchie si cancellano) e, dalla 0.2.2, resta anche quando il link si chiude (va via solo con la pulizia dello storico, dopo i mesi delle opzioni); la mail parte dopo la risposta (303 a corpo vuoto, connessione chiusa con `fastcgi_finish_request` o `litespeed_finish_request`, `ignore_user_abort(true)` dall'inizio: anche se il cliente chiude la pagina subito la risposta si salva e la mail parte, provato; timeout breve; se la mail non parte resta una riga nel log del componente, `administrator/logs/com_webgclientpreview.php`, senza testi del cliente): un mail server lento non trattiene il cliente e non puo' mai bloccare la risposta;
 - gli script di aggiornamento del database si possono rilanciare: ogni ALTER e' marcato `/** CAN FAIL **/` (il segno che l'installatore di Joomla riconosce) e `CREATE TABLE` ha `IF NOT EXISTS`; dopo ogni installazione o aggiornamento lo script del pacchetto controlla che ogni colonna e l'indice di questa versione esistano davvero (`getTableColumns`, `getTableKeys`), rimette a posto quello che manca con un ALTER senza marcatore e, se non ci riesce, mostra un errore col nome del pezzo (provato togliendo colonne e indice a mano e il permesso ALTER all'utente del sito); non si puo' usare SQL dinamico (`PREPARE`) perche' Joomla esegue le query con istruzioni preparate, che `PREPARE` non accetta (provato);
 - le etichette dei pulsanti vengono dalle opzioni (una costante di lingua o un testo libero, escapato).
 

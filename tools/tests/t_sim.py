@@ -37,7 +37,7 @@ def main():
     import time; time.sleep(3)
     A = T.IDS['A']
     try:
-        T.sql("DELETE FROM jp_webganteprima_links WHERE %s" % T.SC)
+        T.sql("DELETE FROM jp_webgclientpreview_links WHERE %s" % T.SC)
         tok = T.new_token(); T.seed(A, tok)
         # on the preview, with the simulated SEO extension
         s, h, b = T.get('/?option=com_content&view=article&id=%d&catid=2&wgpsim=1&wgp=%s' % (A, tok))
@@ -52,7 +52,7 @@ def main():
         s2, h2, b2 = T.get('/?option=com_content&view=article&id=%d&catid=2&wgpsim=1&wgp=%s' % (T.IDS['PUB'], T.new_token()))
         check('a published article with a bad token: served normally', s2 == 200 and 'Testo pubblico' in b2)
     finally:
-        T.sql("DELETE FROM jp_webganteprima_links WHERE %s" % T.SC)
+        T.sql("DELETE FROM jp_webgclientpreview_links WHERE %s" % T.SC)
         cli('extension:remove', eid, '-n')
     print('\n%d/%d passed' % (sum(results), len(results)))
     sys.exit(0 if all(results) else 1)

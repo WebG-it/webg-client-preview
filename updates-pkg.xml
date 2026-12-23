@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Update server of the WebG Anteprima clienti package. -->
+<!-- Old channel, for the sites that still have the element pkg_webganteprima (0.2.2 and earlier): it offers the package
+     pkg_webgclientpreview, whose installer script migrates the old installation (data, key, options, permissions, task). -->
 <updates>
     <update>
         <name>WebG Client Preview</name>

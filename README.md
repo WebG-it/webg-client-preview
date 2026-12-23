@@ -18,19 +18,19 @@ expiry date, no login. The page is the real article in the real template of the 
 
 | Extension | Role |
 |---|---|
-| `com_webganteprima` | Tables, options (durations, notification sender, months of history), the window and the history overview of all links (filters, search, pagination), ACL, CSRF |
-| `plg_system_webganteprima` | Serves the preview (frontend) and adds the toolbar button (backend) |
-| `plg_pagecache_webganteprima` | Tells "System - Page Cache" never to cache URLs with the preview parameter. **Keep it enabled**: without it a revoked or expired link would keep showing the article from the page cache |
-| `plg_task_webganteprima` | Optional scheduled task that closes expired links for good and deletes the history older than the months of the options |
+| `com_webgclientpreview` | Tables, options (durations, notification sender, months of history), the window and the history overview of all links (filters, search, pagination), ACL, CSRF |
+| `plg_system_webgclientpreview` | Serves the preview (frontend) and adds the toolbar button (backend) |
+| `plg_pagecache_webgclientpreview` | Tells "System - Page Cache" never to cache URLs with the preview parameter. **Keep it enabled**: without it a revoked or expired link would keep showing the article from the page cache |
+| `plg_task_webgclientpreview` | Optional scheduled task that closes expired links for good and deletes the history older than the months of the options |
 
-Backups: `administrator/components/com_webganteprima/key.php` (the key of the "Copy link" button) is a normal file of the site and belongs in the backups; a full backup holds database and key together, so it is kept like every site backup. After a restore everything works again, copying included.
+Backups: `administrator/components/com_webgclientpreview/key.php` (the key of the "Copy link" button) is a normal file of the site and belongs in the backups; a full backup holds database and key together, so it is kept like every site backup. After a restore everything works again, copying included.
 
 Requires Joomla 6 or later, PHP 8.3 or later. Tested on Joomla 6.2 with "Behaviour - Backward Compatibility" off.
 
 ## Build and test
 
 ```
-python3 tools/build.py --xml          # dist/pkg_webganteprima-<version>.zip and updates-pkg.xml
+python3 tools/build.py --xml          # dist/pkg_webgclientpreview-<version>.zip and updates-pkg.xml
 tools/tests/redeploy.sh               # install on the Joomla 6 test site (docker, as www-data)
 python3 tools/tests/t_frontend.py     # public side
 python3 tools/tests/t_backend.py      # toolbar, window, generate, revoke, CSRF (WGP_USER, WGP_PASS)

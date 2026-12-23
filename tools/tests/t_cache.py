@@ -19,11 +19,11 @@ def ext_id(element, folder):
 
 def run(label):
     A = T.IDS['A']
-    T.sql("DELETE FROM jp_webganteprima_links WHERE %s" % T.SC)
+    T.sql("DELETE FROM jp_webgclientpreview_links WHERE %s" % T.SC)
     t = T.new_token(); T.seed(A, t)
     s1, h1, b1 = T.get(T.url(A, t)); s2, h2, b2 = T.get(T.url(A, t))
     ok1 = s1 == 200 and s2 == 200 and 'Testo segreto A' in b2 and 'wgp-banner' in b2
-    T.sql("DELETE FROM jp_webganteprima_links WHERE %s" % T.SC)
+    T.sql("DELETE FROM jp_webgclientpreview_links WHERE %s" % T.SC)
     s3, h3, b3 = T.get(T.url(A, t))
     s4, h4, b4 = T.get(T.url(A))
     print(('PASS ' if ok1 else 'FAIL ') + label + ': preview served twice')
@@ -40,7 +40,7 @@ def run(label):
 
 def main():
     without = '--without-pagecache-plugin' in sys.argv
-    cache_id, pc_id = ext_id('cache', 'system'), ext_id('webganteprima', 'pagecache')
+    cache_id, pc_id = ext_id('cache', 'system'), ext_id('webgclientpreview', 'pagecache')
     cli('extension:enable', cache_id)
     if without:
         cli('extension:disable', pc_id)
@@ -53,7 +53,7 @@ def main():
     cli('extension:disable', cache_id)
     if without:
         cli('extension:enable', pc_id)
-    T.sql("DELETE FROM jp_webganteprima_links WHERE %s" % T.SC)
+    T.sql("DELETE FROM jp_webgclientpreview_links WHERE %s" % T.SC)
     sys.exit(0 if all(res) else 1)
 
 

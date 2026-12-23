@@ -83,7 +83,7 @@ def read_clipboard(page, perms):
 def scenario(p, name, perms, block, refuse_write=False):
     ART = T.IDS['A']
     base = 'https://127.0.0.1:%d' % PORT
-    T.sql("DELETE FROM jp_webganteprima_links WHERE %s" % T.SC)
+    T.sql("DELETE FROM jp_webgclientpreview_links WHERE %s" % T.SC)
     browser = p.chromium.launch()
     ctx = browser.new_context(ignore_https_errors=True, permissions=perms, viewport={'width': 1400, 'height': 900})
     # the guided tours of the Joomla backend (a tour in progress redirects to the dashboard) are not part of the test
@@ -100,7 +100,7 @@ def scenario(p, name, perms, block, refuse_write=False):
     frame = None
     for _ in range(60):
         for f in page.frames:
-            if 'com_webganteprima' in f.url:
+            if 'com_webgclientpreview' in f.url:
                 frame = f
         if frame:
             break
@@ -150,7 +150,7 @@ def scenario(p, name, perms, block, refuse_write=False):
         check(name + ': list Copy link puts the whole URL on the clipboard', clip2 == url, '%d chars' % len(clip2 or ''))
         check(name + ': list button says Copied', label2 == 'Copied', label2)
     browser.close()
-    T.sql("DELETE FROM jp_webganteprima_links WHERE %s" % T.SC)
+    T.sql("DELETE FROM jp_webgclientpreview_links WHERE %s" % T.SC)
 
 
 def main():

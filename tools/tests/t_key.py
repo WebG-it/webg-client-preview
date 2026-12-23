@@ -5,7 +5,7 @@ import re, subprocess, sys
 import t_frontend as T
 
 C = 'joomla-prove-j6-1'
-KEY = '/var/www/html/administrator/components/com_webganteprima/key.php'
+KEY = '/var/www/html/administrator/components/com_webgclientpreview/key.php'
 results = []
 
 
@@ -20,8 +20,8 @@ def sh(*a):
 
 
 PHP = ('define("_JEXEC",1); define("JPATH_ADMINISTRATOR","/var/www/html/administrator"); '
-       'require "/var/www/html/administrator/components/com_webganteprima/src/Service/KeyStore.php"; '
-       '$k = WebG\\Component\\Webganteprima\\Administrator\\Service\\KeyStore::loadOrCreate(); echo $k === null ? "NULL" : sha1($k);')
+       'require "/var/www/html/administrator/components/com_webgclientpreview/src/Service/KeyStore.php"; '
+       '$k = WebG\\Component\\Webgclientpreview\\Administrator\\Service\\KeyStore::loadOrCreate(); echo $k === null ? "NULL" : sha1($k);')
 
 
 def run_many(n):
@@ -36,7 +36,7 @@ def main():
     check('twelve simultaneous creations give one and the same key', len(set(out)) == 1 and out[0] != 'NULL', str(set(out))[:60])
     mode = sh('sudo', 'docker', 'exec', C, 'stat', '-c', '%a %U', KEY).strip()
     check('key file mode 600, web user', mode.startswith('600') and 'www-data' in mode, mode)
-    left = sh('sudo', 'docker', 'exec', C, 'sh', '-c', 'ls /var/www/html/administrator/components/com_webganteprima | grep -c "\\.tmp$"').strip()
+    left = sh('sudo', 'docker', 'exec', C, 'sh', '-c', 'ls /var/www/html/administrator/components/com_webgclientpreview | grep -c "\\.tmp$"').strip()
     check('no temporary file left behind', left == '0', left)
     body = sh('sudo', 'docker', 'exec', C, 'cat', KEY)
     check('the file is the guarded PHP file', body.startswith("<?php\n\\defined('_JEXEC') or die;"))

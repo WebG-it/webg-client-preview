@@ -18,10 +18,10 @@ import glob, os, re, sys
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 SRC = os.path.join(ROOT, 'src')
 EXT = {
-    'com_webganteprima': ['admin/language'],
-    'plg_system_webganteprima': ['language'],
-    'plg_pagecache_webganteprima': ['language'],
-    'plg_task_webganteprima': ['language'],
+    'com_webgclientpreview': ['admin/language'],
+    'plg_system_webgclientpreview': ['language'],
+    'plg_pagecache_webgclientpreview': ['language'],
+    'plg_task_webgclientpreview': ['language'],
 }
 KEY = re.compile(r'^([A-Z][A-Z0-9_]+)="', re.M)
 errors, warnings = [], []
@@ -54,10 +54,10 @@ for ext, dirs in EXT.items():
 # 2/3. usage
 code_files = [p for p in glob.glob(os.path.join(SRC, '**', '*'), recursive=True) if os.path.isfile(p) and p.endswith(('.php', '.js', '.xml', '.json')) and '/language/' not in p and '/packages/' not in p]
 used, prefixes = set(), set()
-LIT = re.compile(r"\b((?:COM|PLG)_WEBGANTEPRIMA[A-Z0-9_]*)(_?)['\"]?")
+LIT = re.compile(r"\b((?:COM|PLG)_WEBGCLIENTPREVIEW[A-Z0-9_]*)(_?)['\"]?")
 for p in code_files:
     txt = open(p, encoding='utf-8').read()
-    for m in re.finditer(r"['\">]((?:COM|PLG)_(?:SYSTEM_|PAGECACHE_|TASK_)?WEBGANTEPRIMA[A-Z0-9_]*)(['\"<]?)", txt):
+    for m in re.finditer(r"['\">]((?:COM|PLG)_(?:SYSTEM_|PAGECACHE_|TASK_)?WEBGCLIENTPREVIEW[A-Z0-9_]*)(['\"<]?)", txt):
         k, close = m.group(1), m.group(2)
         if k.endswith('_') and close in ("'", '"'):
             prefixes.add(k)          # dynamic key: 'PLG_..._LIST_' . $state

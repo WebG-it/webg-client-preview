@@ -1,0 +1,17 @@
+{
+    "$schema": "https://developer.joomla.org/schemas/json-schema/web_assets.json",
+    "name": "com_webgclientpreview",
+    "version": "0.3.0",
+    "description": "WebG Client Preview assets",
+    "license": "GPL-2.0-or-later",
+    "assets": [
+        {
+            "name": "com_webgclientpreview.copy",
+            "type": "script",
+            "uri": "com_webgclientpreview/copy.js",
+            "attributes": {
+                "defer": true
+            }
+        }
+    ]
+}

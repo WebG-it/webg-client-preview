@@ -29,21 +29,21 @@ def reader(tok):
 
 def churn():
     s, _ = Bk.login(os.environ['WGP_USER'], os.environ['WGP_PASS'])
-    tok = Bk.form_token(s.get(Bk.BASE + '/administrator/index.php?option=com_webganteprima&view=link&tmpl=component&article_id=%d' % B).text)
-    post = Bk.BASE + '/administrator/index.php?option=com_webganteprima&tmpl=component'
+    tok = Bk.form_token(s.get(Bk.BASE + '/administrator/index.php?option=com_webgclientpreview&view=link&tmpl=component&article_id=%d' % B).text)
+    post = Bk.BASE + '/administrator/index.php?option=com_webgclientpreview&tmpl=component'
     while not stop:
         # expired rows for the lazy purge to delete, then a generate (purges) and a revoke of it
         for _ in range(5):
             T.seed(B, T.new_token(), days=-1)
         s.post(post, data={'task': 'link.generate', 'article_id': B, 'days': 1, 'label': 'wgptest-stress', tok: '1'})
-        lid = T.sql("SELECT id FROM jp_webganteprima_links WHERE article_id=%d AND label='wgptest-stress' AND state='active' ORDER BY id DESC LIMIT 1" % B).strip()
+        lid = T.sql("SELECT id FROM jp_webgclientpreview_links WHERE article_id=%d AND label='wgptest-stress' AND state='active' ORDER BY id DESC LIMIT 1" % B).strip()
         if lid:
             s.post(post, data={'task': 'link.revoke', 'article_id': B, 'link_id': lid, tok: '1'})
 
 
 def main():
     global stop
-    T.sql("DELETE FROM jp_webganteprima_links WHERE %s" % T.SC)
+    T.sql("DELETE FROM jp_webgclientpreview_links WHERE %s" % T.SC)
     tok = T.new_token(); T.seed(A, tok)
     th = [threading.Thread(target=reader, args=(tok,)) for _ in range(16)] + [threading.Thread(target=churn)]
     for t in th:
@@ -52,7 +52,7 @@ def main():
     stop = True
     for t in th:
         t.join()
-    T.sql("DELETE FROM jp_webganteprima_links WHERE %s" % T.SC)
+    T.sql("DELETE FROM jp_webgclientpreview_links WHERE %s" % T.SC)
     total = sum(codes.values())
     print('requests %d, answers %s, non-200: %s' % (total, dict(codes), bad))
     sys.exit(0 if set(codes) == {200} else 1)
