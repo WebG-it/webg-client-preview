@@ -30,6 +30,8 @@ Open the article, press **Generate link**, choose how many days the link stays v
 - Optional customer approval with email notification, comment, history and rate limit.
 - Optional icon in Content > Articles, one database query for the whole page.
 - Preview pages are noindex, never cached (also with Joomla page cache and Cloudflare-style caches), send no referrer, and carry a small banner "Preview, not published".
+- Overview "Preview links and customer answers", reachable from the Generate link window, a button in the article list and an icon in the Control Panel.
+- Lines in the User Actions Log for every main action (never a token or a link).
 - Scheduled task to close expired links and clean the history older than the months you choose. Language files: English and Italian.
 - No change to Joomla core files; written with namespaces, service providers and typed events for Joomla 6 and ready for Joomla 7.
 
@@ -61,4 +63,4 @@ GNU General Public License version 2 or later.
 - **License type:** GPL
 - **Type:** Free
 - **Update server:** https://raw.githubusercontent.com/WebG-it/webg-client-preview/main/updates.xml
-- **Screenshots to take (not taken yet):** the Generate link button in the article toolbar; the Generate link window with the list of links; the preview page with the bottom banner and the two buttons; the icon in the article list in its four colours; the options page.
+- **Screenshots:** `docs/webgclientpreview/images/` (1200x525). Fields of the JED form: `docs/JED-listing.md`.

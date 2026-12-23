@@ -30,6 +30,8 @@ Apri l'articolo, premi **Genera link**, scegli per quanti giorni vale (15 di def
 - Approvazione del cliente facoltativa, con mail, commento, storico e limite di risposte.
 - Icona facoltativa in Contenuto > Articoli, una sola query al database per tutta la pagina.
 - Le pagine d'anteprima sono noindex, mai in cache (anche con la Page Cache di Joomla e le cache dei CDN), non mandano il referrer e portano un piccolo banner "Anteprima, non pubblicato".
+- Panoramica "Link di anteprima e risposte dei clienti", raggiungibile dalla finestra Genera link, da un pulsante nell'elenco articoli e da un'icona nel Pannello di controllo.
+- Righe nel Registro attivita' per ogni azione principale (mai un codice o un link).
 - Attivita' pianificata per chiudere i link scaduti e pulire lo storico oltre i mesi che scegli. File di lingua: inglese e italiano.
 - Nessuna modifica ai file del core di Joomla; scritta con namespace, service provider ed eventi tipizzati per Joomla 6 e pronta per Joomla 7.
 
@@ -61,4 +63,4 @@ GNU General Public License versione 2 o successiva.
 - **Licenza:** GPL
 - **Tipo:** gratuita
 - **Server di aggiornamento:** https://raw.githubusercontent.com/WebG-it/webg-client-preview/main/updates.xml
-- **Schermate da fare (non ancora fatte):** il pulsante Genera link nella barra dell'articolo; la finestra Genera link con l'elenco dei link; la pagina d'anteprima col banner in basso e i due pulsanti; l'icona nell'elenco articoli nei quattro colori; la pagina delle opzioni.
+- **Schermate:** `docs/webgclientpreview/images/` (1200x525). Campi del modulo JED: `docs/JED-listing.md`.

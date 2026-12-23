@@ -73,6 +73,9 @@ def main():
 
     packages = os.path.join(pkg_dir, "packages")
     os.makedirs(packages, exist_ok=True)
+    # only the children of this version: a zip left by an older build (another name) must never end up in the package
+    for stale in os.listdir(packages):
+        os.remove(os.path.join(packages, stale))
     for child in CHILDREN:
         zip_dir(os.path.join(SRC, child), os.path.join(packages, child + ".zip"))
 
