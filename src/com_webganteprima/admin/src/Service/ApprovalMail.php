@@ -53,7 +53,7 @@ final class ApprovalMail
     /** A path and query that is safe to send back as Location: one leading slash, no backslash, no control character; otherwise "/". */
     public static function safeRelative(string $self): string
     {
-        $ok = $self !== '' && $self[0] === '/' && !str_starts_with($self, '//') && !preg_match('/[\\\\\x00-\x1F\x7F]/', $self);
+        $ok = $self !== '' && $self[0] === '/' && !str_starts_with($self, '//') && !preg_match('/[\\\\[:cntrl:]]/', $self);
 
         return $ok ? $self : '/';
     }
