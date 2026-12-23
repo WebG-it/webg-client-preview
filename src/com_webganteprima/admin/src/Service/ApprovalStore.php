@@ -38,6 +38,31 @@ final class ApprovalStore
     {
     }
 
+    /** The address shape accepted for the sender of the notification mails: no leading hyphen, ASCII only, a real top level. */
+    public static function validSenderEmail(string $mail): bool
+    {
+        return \strlen($mail) <= 254 && (bool) preg_match('/^(?!-)[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/D', $mail);
+    }
+
+    /** Mails the site may send in an hour for all the links together (the answers are saved anyway). */
+    public const SITE_MAILS_PER_HOUR = 30;
+
+    /**
+     * True when the answers saved in the last hour, on every link of the site, do not exceed $cap (the one just saved included):
+     * the mail of an answer over the cap is not sent.
+     */
+    public function siteMailAllowed(int $cap): bool
+    {
+        $since = Factory::getDate('-1 hour')->toSql();
+        $query = $this->db->createQuery()
+            ->select('COUNT(*)')
+            ->from($this->db->quoteName('#__webganteprima_responses'))
+            ->where($this->db->quoteName('created') . ' > :since')
+            ->bind(':since', $since);
+
+        return (int) $this->db->setQuery($query)->loadResult() <= $cap;
+    }
+
     /** Options of the component for the answers (sane when never saved: off). */
     public static function options(): array
     {
@@ -54,7 +79,7 @@ final class ApprovalStore
 
         // The sender of the notification mails: two optional fields; empty (or an invalid address) means the sender of the site.
         $fromEmail = trim((string) $params->get('notify_from_email', ''));
-        $fromEmail = (filter_var($fromEmail, FILTER_VALIDATE_EMAIL) && !preg_match('/[\r\n]/', $fromEmail)) ? $fromEmail : '';
+        $fromEmail = self::validSenderEmail($fromEmail) ? $fromEmail : '';
         $fromName  = ApprovalMail::oneLine((string) $params->get('notify_from_name', ''), 100);
 
         return [
@@ -63,6 +88,7 @@ final class ApprovalStore
             'from_name'  => $fromName,
             'extra'    => array_values(array_unique($extra)),
             'per_hour' => max(1, min(60, (int) $params->get('approval_per_hour', 5))),
+            'site_mails_per_hour' => max(1, min(500, (int) $params->get('site_mails_per_hour', self::SITE_MAILS_PER_HOUR))),
             // Button labels: a language constant (the default) or any text typed in the options; empty means the default.
             'text_approve' => trim((string) $params->get('approval_text_approve', '')) ?: 'PLG_SYSTEM_WEBGANTEPRIMA_APPROVE',
             'text_changes' => trim((string) $params->get('approval_text_changes', '')) ?: 'PLG_SYSTEM_WEBGANTEPRIMA_CHANGES',

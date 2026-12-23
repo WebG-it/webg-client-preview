@@ -22,6 +22,22 @@ use Joomla\Database\ParameterType;
 
 final class ApprovalMail
 {
+    /**
+     * Address of the article in the administration for the mail. NEVER built from the Host header of the request (a forged Host
+     * would put an address of the attacker in a mail to the administrators): it comes from live_site of the Joomla configuration, or
+     * is empty.
+     */
+    public static function adminUrl(int $articleId): ?string
+    {
+        $live = trim((string) Factory::getApplication()->get('live_site', ''));
+
+        if ($live === '' || !preg_match('#^https?://[A-Za-z0-9.-]+(:\d+)?(/[A-Za-z0-9._~/-]*)?$#D', $live)) {
+            return null;
+        }
+
+        return rtrim($live, '/') . '/administrator/index.php?option=com_content&task=article.edit&id=' . $articleId;
+    }
+
     /** One line, no control characters (so no header injection through the title), bounded. */
     public static function oneLine(string $text, int $max = 150): string
     {
@@ -31,7 +47,7 @@ final class ApprovalMail
     }
 
     /** @return array{subject:string, body:string} */
-    public static function compose(string $articleTitle, string $status, string $comment, string $editUrl, string $when): array
+    public static function compose(string $articleTitle, string $status, string $comment, ?string $editUrl, string $when, int $articleId = 0): array
     {
         $title  = self::oneLine($articleTitle);
         $label  = Text::_($status === ApprovalStore::APPROVED ? 'COM_WEBGANTEPRIMA_STATUS_APPROVED' : 'COM_WEBGANTEPRIMA_STATUS_CHANGES');
@@ -43,7 +59,12 @@ final class ApprovalMail
             $body .= "\n" . Text::_('COM_WEBGANTEPRIMA_MAIL_COMMENT') . ":\n" . ApprovalStore::cleanComment($comment) . "\n";
         }
 
-        $body .= "\n" . Text::_('COM_WEBGANTEPRIMA_MAIL_OPEN') . ":\n" . $editUrl . "\n";
+        if ($editUrl !== null && $editUrl !== '') {
+            $body .= "\n" . Text::_('COM_WEBGANTEPRIMA_MAIL_OPEN') . ":\n" . $editUrl . "\n";
+        } else {
+            // No address we can trust (see adminUrl): the title and the number are enough to find the article.
+            $body .= "\n" . Text::sprintf('COM_WEBGANTEPRIMA_MAIL_NO_URL', $articleId) . "\n";
+        }
 
         return ['subject' => Text::sprintf('COM_WEBGANTEPRIMA_MAIL_SUBJECT', $label, $title), 'body' => $body];
     }
@@ -161,7 +182,7 @@ final class ApprovalMail
                 $email = $fromEmail !== '' ? $fromEmail : (string) $app->get('mailfrom');
                 $name  = $fromName !== '' ? $fromName : (string) $app->get('fromname');
 
-                if (filter_var($email, FILTER_VALIDATE_EMAIL) && !preg_match('/[\r\n]/', $email)) {
+                if (ApprovalStore::validSenderEmail($email)) {
                     $mailer->setSender([$email, self::oneLine($name, 100)]);
 
                     // The envelope sender follows: otherwise the bounces would still go to the mailbox of the site.
@@ -169,6 +190,14 @@ final class ApprovalMail
                         $mailer->Sender = $email;
                     }
                 }
+            }
+
+            // The domain of the Message-ID: PHPMailer takes it from SERVER_NAME, which follows the Host header of the request. It is the
+            // domain of the sender instead.
+            $domain = substr((string) strrchr((string) $mailer->From, '@'), 1);
+
+            if ($domain !== '' && preg_match('/^[A-Za-z0-9.-]+$/D', $domain)) {
+                $mailer->Hostname = $domain;
             }
 
             $mailer->clearReplyTos();
@@ -197,7 +226,7 @@ final class ApprovalMail
     }
 
     /** Write to the log of the component (administrator/logs/com_webganteprima.php), never anything typed by the customer. */
-    private static function log(string $message): void
+    public static function log(string $message): void
     {
         static $registered = false;
 

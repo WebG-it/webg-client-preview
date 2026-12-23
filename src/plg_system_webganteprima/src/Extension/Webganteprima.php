@@ -239,15 +239,30 @@ final class Webganteprima extends CMSPlugin implements SubscriberInterface
                 (string) $article->title,
                 $status,
                 $comment,
-                Uri::root() . 'administrator/index.php?option=com_content&task=article.edit&id=' . (int) $article->id,
-                HTMLHelper::_('date', 'now', Text::_('DATE_FORMAT_LC5'))
+                ApprovalMail::adminUrl((int) $article->id),
+                HTMLHelper::_('date', 'now', Text::_('DATE_FORMAT_LC5')),
+                (int) $article->id
             );
             $to = ApprovalMail::recipients($this->getDatabase(), $answers['extra']);
+
+            // A cap for the whole site: the answer is saved, the mail is not sent, a line goes to the log.
+            if ($to && !$store->siteMailAllowed($answers['site_mails_per_hour'])) {
+                ApprovalMail::log(Text::sprintf('COM_WEBGANTEPRIMA_LOG_MAIL_CAP', $answers['site_mails_per_hour']));
+                $to = [];
+            }
         } catch (\Throwable $e) {
             $to = [];
         }
 
-        $this->redirectThenMail(Uri::getInstance()->toString(), $to, $mail, ['from_email' => $answers['from_email'], 'from_name' => $answers['from_name']]);
+        $this->redirectThenMail($this->relativeSelf(), $to, $mail, ['from_email' => $answers['from_email'], 'from_name' => $answers['from_name']]);
+    }
+
+    /** Where the customer goes back to: this same page, as a path and a query (never an address built from the Host header). */
+    private function relativeSelf(): string
+    {
+        $self = Uri::getInstance()->toString(['path', 'query']);
+
+        return ($self !== '' && $self[0] === '/' && !str_starts_with($self, '//')) ? $self : '/';
     }
 
     /**

@@ -36,6 +36,7 @@ python3 tools/tests/t_frontend.py     # public side
 python3 tools/tests/t_backend.py      # toolbar, window, generate, revoke, CSRF (WGP_USER, WGP_PASS)
 python3 tools/tests/t_acl.py          # user without edit rights
 python3 tools/tests/t_history.py      # history of ended links, filters, search, pagination, retention, dead tokens
+python3 tools/tests/t_robust.py       # parallel load, deadlock retries, no 5xx, creation with a locked row
 python3 tools/tests/t_cache.py        # page cache + conservative/progressive cache
 python3 tools/tests/t_reveal.py       # Copy link again, recover a link already sent, missing key
 python3 tools/tests/t_copy.py         # the copy buttons in a real Chromium (Playwright)

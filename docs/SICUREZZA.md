@@ -110,6 +110,14 @@ cliente. **Non c'e' mai un Reply-To**, nemmeno quello delle impostazioni Mail di
 (`t_approval.py`): intestazioni presenti, mittente giusto con i tre casi (indirizzo e nome, solo indirizzo, solo nome), indirizzo non valido o con a capo scartato.
 Per la consegna: l'indirizzo scelto deve poter spedire dal server (SPF e DKIM del dominio).
 
+## Robustezza e abusi (0.2.2, dopo la revisione di sicurezza)
+- **Deadlock**: ogni scrittura che puo' incrociarsi con un'altra (chiusura dei link scaduti, chiusura per articolo, pulizia, contatore delle aperture, titolo) si ripete fino a 3 volte su errore 1213 (deadlock) o 1205 (attesa di blocco), con una breve pausa casuale. Creare un link non dipende piu' dalla chiusura dei link scaduti (se fallisce, il link si crea lo stesso). Il contatore delle aperture scrive al massimo una volta al minuto per link e un suo errore non e' mai visibile al visitatore. Provato con molte richieste in parallelo (`t_robust.py`): nessun 500.
+- **Header Host**: l'indirizzo "Apri l'articolo" della mail non si costruisce piu' dall'host della richiesta (un `Host` falso metterebbe un indirizzo dell'attaccante in una mail agli amministratori). Si usa `live_site` della configurazione di Joomla; se non e' impostato la mail non contiene indirizzi e dice il titolo e il numero dell'articolo. Il 303 dopo la risposta punta a un percorso relativo, mai a un indirizzo con l'host della richiesta; anche il dominio del Message-ID e' quello del mittente e non il `SERVER_NAME` (che segue l'Host). Provato con un `Host` contraffatto (`t_approval.py`). Nota: con `live_site` impostato Joomla stesso rimanda con un 301 le richieste con un altro host.
+- **Mittente**: indirizzo con forma stretta `^(?!-)[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$`, nel campo delle opzioni (regola di validazione `SenderEmail`, piu' `pattern` lato browser) e di nuovo a ogni invio.
+- **Tetto per sito**: al massimo 30 mail all'ora per tutti i link insieme (opzione, 1-500). Oltre il tetto la risposta si salva, la mail non parte e resta una riga nel registro del componente.
+- **Destinatari**: se anche un solo Super User ha "Ricevi email di sistema", gli altri Super Users NON ricevono le mail (convenzione di Joomla per le notifiche di sistema); se nessuno lo ha, le ricevono tutti. Per far arrivare le notifiche a una persona, quella persona deve avere l'opzione accesa.
+- **Ricerca nella panoramica**: `%` e `_` scritti dall'utente sono lettere, non caratteri jolly del LIKE.
+
 ## Risposte del cliente senza cookie di sessione: valutato, e' voluto (23-12-2026)
 Il modulo "Approvo / Chiedi modifiche" funziona senza cookie e senza sessione: il valore anti-CSRF e' un HMAC del codice del link col seme del link e l'ora. Perche' va bene:
 - l'attacco che l'anti-CSRF classico ferma e' un sito ostile che fa partire dal browser della vittima una richiesta con i **suoi cookie** (un'autorita' che il browser
@@ -120,7 +128,7 @@ Il modulo "Approvo / Chiedi modifiche" funziona senza cookie e senza sessione: i
   protegga niente in piu';
 - l'HMAC serve comunque a due cose: un modulo preso da un altro link o da un altro codice non vale, e un modulo vecchio (piu' di un'ora) non vale piu';
 - che il codice sia il vero "segreto" e' il limite gia' scritto qui sotto (chi ha il link puo' rispondere al posto del cliente): e' il funzionamento voluto, e i controlli
-  attorno (5 risposte all'ora per link, tutte nello storico, mail a chi ha creato il link) lo rendono visibile e limitato. Provato: tutte le risposte dei test arrivano da
+  attorno (5 risposte all'ora per link, tutte nello storico, mail agli amministratori del sito) lo rendono visibile e limitato. Provato: tutte le risposte dei test arrivano da
   richieste senza cookie (`t_approval.py`).
 Un'ulteriore cintura possibile, non messa: rifiutare un POST con `Origin` di un altro dominio. Dietro certe reti l'`Origin`/`Host` non coincidono (alias del dominio, proxy) e si
 rischierebbe di rifiutare il cliente vero per non fermare nessun attacco in piu'.

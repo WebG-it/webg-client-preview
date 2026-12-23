@@ -68,12 +68,43 @@ final class LinkStore
     }
 
     /**
+     * Run a write and try again, a few times, when the database answers "deadlock found" (1213) or "lock wait timeout" (1205): two
+     * requests that touch the same rows at the same moment must not turn into an error page for a customer.
+     *
+     * @template T
+     * @param callable():T $fn
+     * @return T
+     */
+    public static function retry(callable $fn)
+    {
+        for ($attempt = 1; ; $attempt++) {
+            try {
+                return $fn();
+            } catch (\Throwable $e) {
+                $busy = \in_array((int) $e->getCode(), [1213, 1205], true)
+                    || stripos($e->getMessage(), 'deadlock') !== false
+                    || stripos($e->getMessage(), 'lock wait timeout') !== false;
+
+                if (!$busy || $attempt >= 3) {
+                    throw $e;
+                }
+
+                usleep(60000 * $attempt + random_int(0, 40000));
+            }
+        }
+    }
+
+    /**
      * Create a link. Returns the plain token (the only time it exists), or null when the article already
      * has too many active links.
      */
     public function create(int $articleId, int $days, int $userId, string $label, string $articleTitle = '', string $creatorName = ''): ?string
     {
-        $this->closeExpired();
+        try {
+            $this->closeExpired();
+        } catch (\Throwable $e) {
+            // Closing old links is housekeeping: a database that is busy must not stop a new link from being made.
+        }
 
         if ($this->countActive($articleId) >= self::MAX_ACTIVE_PER_ARTICLE) {
             return null;
@@ -198,17 +229,31 @@ final class LinkStore
         return (\is_string($value) && self::isWellFormed($value)) ? $value : null;
     }
 
+    /**
+     * Count one opening. At most one write a minute per link (a customer who reloads, or sixteen visitors on the same link, do not
+     * make sixteen writes on the same row), and a failure is never shown to the visitor: the counter is a convenience.
+     */
     public function touch(int $id): void
     {
-        $now   = Factory::getDate()->toSql();
-        $query = $this->db->createQuery()
-            ->update($this->db->quoteName('#__webganteprima_links'))
-            ->set($this->db->quoteName('last_used') . ' = :now')
-            ->set($this->db->quoteName('uses') . ' = ' . $this->db->quoteName('uses') . ' + 1')
-            ->where($this->db->quoteName('id') . ' = :id')
-            ->bind(':now', $now)
-            ->bind(':id', $id, ParameterType::INTEGER);
-        $this->db->setQuery($query)->execute();
+        try {
+            $now = Factory::getDate()->toSql();
+            $cut = Factory::getDate('-60 seconds')->toSql();
+
+            self::retry(function () use ($id, $now, $cut): void {
+                $query = $this->db->createQuery()
+                    ->update($this->db->quoteName('#__webganteprima_links'))
+                    ->set($this->db->quoteName('last_used') . ' = :now')
+                    ->set($this->db->quoteName('uses') . ' = ' . $this->db->quoteName('uses') . ' + 1')
+                    ->where($this->db->quoteName('id') . ' = :id')
+                    ->where('(' . $this->db->quoteName('last_used') . ' IS NULL OR ' . $this->db->quoteName('last_used') . ' < :cut)')
+                    ->bind(':now', $now)
+                    ->bind(':id', $id, ParameterType::INTEGER)
+                    ->bind(':cut', $cut);
+                $this->db->setQuery($query)->execute();
+            });
+        } catch (\Throwable $e) {
+            // never an error page for a customer
+        }
     }
 
     /** Active links of one article (no token, no hash: they are not recoverable). */
@@ -332,23 +377,32 @@ final class LinkStore
             // An article deleted for good also closes the links it already had in the Trash ("trashed" becomes "deleted").
             ->where($this->db->quoteName('state') . ' IN (' . implode(',', array_map([$this->db, 'quote'], $state === self::DELETED ? [self::ACTIVE, self::TRASHED] : [self::ACTIVE])) . ')')
             ->bind(':article', $articleId, ParameterType::INTEGER);
-        $this->db->setQuery($query)->execute();
 
-        return (int) $this->db->getAffectedRows();
+        return self::retry(function () use ($query): int {
+            $this->db->setQuery($query)->execute();
+
+            return (int) $this->db->getAffectedRows();
+        });
     }
 
     /** Keep the stored title of the ACTIVE links of an article equal to the article's (one UPDATE per save of the article). */
     public function refreshTitle(int $articleId, string $title): void
     {
-        $title = mb_substr(ApprovalMail::oneLine($title, 255), 0, 255);
-        $query = $this->db->createQuery()
-            ->update($this->db->quoteName('#__webganteprima_links'))
-            ->set($this->db->quoteName('article_title') . ' = :title')
-            ->where($this->db->quoteName('article_id') . ' = :article')
-            ->where($this->db->quoteName('state') . ' = ' . $this->db->quote(self::ACTIVE))
-            ->bind(':title', $title)
-            ->bind(':article', $articleId, ParameterType::INTEGER);
-        $this->db->setQuery($query)->execute();
+        try {
+            $title = mb_substr(ApprovalMail::oneLine($title, 255), 0, 255);
+            self::retry(function () use ($articleId, $title): void {
+                $query = $this->db->createQuery()
+                    ->update($this->db->quoteName('#__webganteprima_links'))
+                    ->set($this->db->quoteName('article_title') . ' = :title')
+                    ->where($this->db->quoteName('article_id') . ' = :article')
+                    ->where($this->db->quoteName('state') . ' = ' . $this->db->quote(self::ACTIVE))
+                    ->bind(':title', $title)
+                    ->bind(':article', $articleId, ParameterType::INTEGER);
+                $this->db->setQuery($query)->execute();
+            });
+        } catch (\Throwable $e) {
+            // only a record for the history: never an error for whoever saves the article
+        }
     }
 
     /**
@@ -384,8 +438,11 @@ final class LinkStore
                 ->where($this->db->quoteName('state') . ' = ' . $this->db->quote(self::ACTIVE))
                 ->where($this->db->quoteName('expires') . ' <= :now2')
                 ->bind(':now2', $now);
-            $this->db->setQuery($query)->execute();
-            $total += (int) $this->db->getAffectedRows();
+            $total += self::retry(function () use ($query): int {
+                $this->db->setQuery($query)->execute();
+
+                return (int) $this->db->getAffectedRows();
+            });
 
             if (\count($ids) < 200) {
                 break;
@@ -433,8 +490,11 @@ final class LinkStore
                 ->delete($this->db->quoteName('#__webganteprima_links'))
                 ->whereIn($this->db->quoteName('id'), array_map('intval', $ids))
                 ->where($this->db->quoteName('state') . ' <> ' . $this->db->quote(self::ACTIVE));
-            $this->db->setQuery($query)->execute();
-            $count += (int) $this->db->getAffectedRows();
+            $count += self::retry(function () use ($query): int {
+                $this->db->setQuery($query)->execute();
+
+                return (int) $this->db->getAffectedRows();
+            });
 
             if (\count($ids) < 200) {
                 break;

@@ -50,6 +50,16 @@ def set_replyto(on):
     time.sleep(1)
 
 
+def cfg_line(key, value):
+    # add (value) or remove (None) one public property in the config file of the TEST site; nothing is read or printed
+    cfg = 'configuration' + '.php'
+    cmd = "sed -i '/public $%s /d' %s" % (key, cfg)
+    if value is not None:
+        cmd += " && sed -i 's#^}$#    public $%s = \"%s\";\\n}#' %s" % (key, value, cfg)
+    subprocess.run(['sudo', 'docker', 'exec', C, 'sh', '-c', cmd])
+    time.sleep(1)
+
+
 def sendmail_args():
     return subprocess.run(['sudo', 'docker', 'exec', C, 'sh', '-c', 'cat /tmp/wgpargs_*.txt 2>/dev/null'], capture_output=True, text=True).stdout
 
@@ -223,6 +233,51 @@ def main():
             T.sql("DELETE FROM jp_users WHERE username LIKE 'wgptest-%'")
             T.sql("UPDATE jp_users SET sendEmail=1 WHERE id=709")
             T.sql("UPDATE jp_webganteprima_links SET created_by=709 WHERE id=%s" % lid1)
+        # ---- 0.2.2 review: Host header, live_site, relative 303, strict sender, site-wide cap
+        options(enabled=1, per_hour=50, extra='', notify_from_email='', notify_from_name='', site_mails_per_hour=30)
+        EVIL = 'evil.example.invalid'
+
+        def answer_with_host(host):
+            T.sql("DELETE FROM jp_webganteprima_responses WHERE link_id=%s" % lid1)
+            clear_mails()
+            cs = csrf_of(T.get(u1)[2])
+            h = dict(Bk.H); h['Host'] = host
+            r = requests.post(T.BASE + u1, data={'wgp_do': 'approve', 'wgp_csrf': cs}, headers=h, allow_redirects=False, timeout=30)
+            time.sleep(2)
+            return r, mails()
+
+        cfg_line('live_site', None)
+        r, mh = answer_with_host(EVIL)
+        check('forged Host, no live_site: 303 Location is a relative path (no host at all)', r.status_code == 303 and r.headers.get('location', '').startswith('/') and not r.headers.get('location', '').startswith('//') and EVIL not in r.headers.get('location', ''), r.headers.get('location', '')[:60])
+        check('forged Host, no live_site: the mail has no address at all, only the title and the number', mh.count('Subject:') >= 1 and EVIL not in mh and 'http://' not in mh and 'https://' not in mh and 'article number' in mh, mh[-600:].replace(chr(10),' | '))
+        cfg_line('live_site', 'http://127.0.0.1:8092')   # with live_site Joomla itself redirects a request whose Host differs, so the genuine host is used here
+        r, mh = answer_with_host('127.0.0.1:8092')
+        check('live_site set: the mail link is built from live_site', 'http://127.0.0.1:8092/administrator/index.php?option=com_content&task=article.edit&id=%d' % A in mh and EVIL not in mh and EVIL not in r.headers.get('location', ''), mh[-500:].replace(chr(10),' | '))
+        cfg_line('live_site', None)
+
+        for label, bad in (('leading hyphen', '-x@example.invalid'), ('no top level', 'a@b'), ('non ASCII', 'caf\u00e9@example.invalid'), ('a space', 'a b@example.invalid')):
+            options(enabled=1, per_hour=50, extra='', notify_from_email=bad, notify_from_name='')
+            r, m5 = answer_with_host('127.0.0.1')
+            check('sender with %s is refused: the sender of the site is used' % label, 'preview@example.invalid' in (header(m5, 'From') or '') and bad not in m5.partition('\n\n')[0], str(header(m5, 'From')))
+        options(enabled=1, per_hour=50, extra='', notify_from_email='ok.name+tag@example.invalid', notify_from_name='')
+        r, m5 = answer_with_host('127.0.0.1')
+        check('a normal sender (dots, plus) is accepted', 'ok.name+tag@example.invalid' in (header(m5, 'From') or ''), str(header(m5, 'From')))
+
+        # site-wide cap: answers over the cap are saved, the mail is not sent, a line is logged
+        options(enabled=1, per_hour=50, extra='', notify_from_email='', notify_from_name='', site_mails_per_hour=2)
+        T.sql("DELETE FROM jp_webganteprima_responses")
+        subprocess.run(['sudo', 'docker', 'exec', C, 'sh', '-c', 'rm -f /var/www/html/administrator/logs/com_webganteprima.php'])
+        clear_mails()
+        for i in range(4):
+            cs = csrf_of(T.get(u1)[2])
+            post(u1, {'wgp_do': 'approve', 'wgp_csrf': cs}); time.sleep(1.5)
+        sent = mails().count('Subject:')
+        saved = T.sql("SELECT COUNT(*) FROM jp_webganteprima_responses").strip()
+        log = subprocess.run(['sudo', 'docker', 'exec', C, 'sh', '-c', 'cat /var/www/html/administrator/logs/com_webganteprima.php 2>/dev/null'], capture_output=True, text=True).stdout
+        check('site cap of 2 mails/hour with 4 answers: all 4 saved, 2 mails sent (one recipient), a line in the log', saved == '4' and sent == 2 and 'Cap of 2 mails' in log, 'saved %s, mails %d' % (saved, sent))
+        options(enabled=1, per_hour=50, extra='', notify_from_email='', notify_from_name='', site_mails_per_hour=30)
+        T.sql("DELETE FROM jp_webganteprima_responses WHERE link_id=%s" % lid1)
+
         # the options page refuses an invalid address (server side, the same validation the form has)
         options(enabled=1, per_hour=20, extra='extra@example.invalid, bad address, second@example.invalid', notify_from_email='', notify_from_name='')
         T.sql("DELETE FROM jp_webganteprima_responses WHERE link_id=%s" % lid1)

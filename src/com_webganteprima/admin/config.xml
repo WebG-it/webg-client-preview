@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<config>
+<config addruleprefix="WebG\Component\Webganteprima\Administrator\Rule">
     <fieldset name="links" label="COM_WEBGANTEPRIMA_CONFIG_LINKS">
         <field
             name="default_days"
@@ -66,11 +66,25 @@
         />
         <field
             name="notify_from_email"
-            type="email"
+            type="text"
             label="COM_WEBGANTEPRIMA_CONFIG_NOTIFY_FROM"
             description="COM_WEBGANTEPRIMA_CONFIG_NOTIFY_FROM_DESC"
-            validate="email"
+            validate="SenderEmail"
+            pattern="(?!-)[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}"
+            maxlength="254"
             filter="string"
+            showon="approval_enabled:1"
+        />
+        <field
+            name="site_mails_per_hour"
+            type="number"
+            label="COM_WEBGANTEPRIMA_CONFIG_SITE_MAILS"
+            description="COM_WEBGANTEPRIMA_CONFIG_SITE_MAILS_DESC"
+            default="30"
+            min="1"
+            max="500"
+            step="1"
+            filter="integer"
             showon="approval_enabled:1"
         />
         <field

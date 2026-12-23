@@ -104,7 +104,8 @@ class LinksModel extends ListModel
         $search = trim((string) $this->getState('filter.search'));
 
         if ($search !== '') {
-            $like = '%' . str_replace(' ', '%', $search) . '%';
+            // % and _ typed by the user are letters, not wildcards (the escape character of LIKE is the backslash)
+            $like = '%' . str_replace(' ', '%', str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search)) . '%';
             $query->where(
                 '(COALESCE(NULLIF(c.' . $db->quoteName('title') . ", ''), l." . $db->quoteName('article_title') . ') LIKE :search1 OR '
                 . $db->quoteName('l.label') . ' LIKE :search2)'

@@ -198,6 +198,16 @@ def main():
         check('search by title: every link of "WGP bozza A"', len(rows_of(h2)) == int(T.sql("SELECT COUNT(*) FROM jp_webganteprima_links WHERE article_id=695").strip()))
         h3 = overview(s, **{'filter[search]': 'cliente-b', 'list[limit]': 100})
         check('search by note', len(rows_of(h3)) == 1)
+        T.sql("INSERT INTO jp_webganteprima_links (article_id,token_hash,label,created,created_by,expires,state,ended,article_title) VALUES "
+              "(695,CONCAT('dead',REPEAT('1',60)),'wild-500',UTC_TIMESTAMP(),709,UTC_TIMESTAMP(),'revoked',UTC_TIMESTAMP(),'x'),"
+              "(695,CONCAT('dead',REPEAT('2',60)),'wild-50% off',UTC_TIMESTAMP(),709,UTC_TIMESTAMP(),'revoked',UTC_TIMESTAMP(),'x'),"
+              "(695,CONCAT('dead',REPEAT('3',60)),'wild_a',UTC_TIMESTAMP(),709,UTC_TIMESTAMP(),'revoked',UTC_TIMESTAMP(),'x'),"
+              "(695,CONCAT('dead',REPEAT('4',60)),'wild-b',UTC_TIMESTAMP(),709,UTC_TIMESTAMP(),'revoked',UTC_TIMESTAMP(),'x')")
+        w1 = rows_of(overview(s, **{'filter[search]': '50%', 'list[limit]': 100}))
+        w2 = rows_of(overview(s, **{'filter[search]': 'wild_', 'list[limit]': 100}))
+        check('search: % is a letter (50% finds only "wild-50% off", not "wild-500")', len(w1) == 1 and 'wild-50% off' in w1[0], str(len(w1)))
+        check('search: _ is a letter ("wild_" finds only "wild_a", not "wild-b")', len(w2) == 1 and 'wild_a' in w2[0], str(len(w2)))
+        T.sql("DELETE FROM jp_webganteprima_links WHERE label LIKE 'wild%'")
         h4 = overview(s, **{'filter[search]': 'nessun titolo cosi', 'list[limit]': 100})
         check('search with no match: a message, no table', 'No link matches the chosen filters' in h4 and not rows_of(h4))
         h5 = overview(s, **{'filter[search]': "' OR 1=1 -- ", 'list[limit]': 100})

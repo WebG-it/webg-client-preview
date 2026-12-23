@@ -142,6 +142,32 @@ def main():
     # the Options page has a real title, not the raw language key
     r = s.get(BASE + '/administrator/index.php?option=com_config&view=component&component=com_webganteprima')
     check('Options page: title from the language file, not the raw key', r.status_code == 200 and 'WebG Client Preview: options' in r.text and 'com_webganteprima_configuration' not in r.text.lower(), 'status %s' % r.status_code)
+    # the sender field: the strict rule refuses a bad address when the options are saved
+    import html as _html
+    def opts_post(value):
+        page = s.get(BASE + '/administrator/index.php?option=com_config&view=component&component=com_webganteprima').text
+        form = re.search(r'<form[^>]*id="component-form".*?</form>', page, re.S).group(0)
+        data = {}
+        for m_ in re.finditer(r'<input[^>]*>', form):
+            tag = m_.group(0)
+            n_ = re.search(r'name="([^"]+)"', tag); v_ = re.search(r'value="([^"]*)"', tag); t_ = re.search(r'type="([^"]+)"', tag)
+            if not n_ or (t_ and t_.group(1) in ('radio', 'checkbox') and 'checked' not in tag):
+                continue
+            data[n_.group(1)] = _html.unescape(v_.group(1)) if v_ else ''
+        for m_ in re.finditer(r'<select[^>]*name="([^"]+)"[^>]*>(.*?)</select>', form, re.S):
+            sel = re.search(r'<option[^>]*value="([^"]*)"[^>]*selected', m_.group(2))
+            data[m_.group(1)] = sel.group(1) if sel else ''
+        data['jform[notify_from_email]'] = value
+        data['task'] = 'component.apply'
+        return s.post(BASE + '/administrator/index.php?option=com_config', data=data, allow_redirects=True)
+    saved = T.sql("SELECT params FROM jp_extensions WHERE element='com_webganteprima' AND type='component'").strip()
+    r_bad = opts_post('-x@example.invalid')
+    p_bad = T.sql("SELECT params FROM jp_extensions WHERE element='com_webganteprima' AND type='component'")
+    check('Options: a sender with a leading hyphen is refused when saved (rule SenderEmail)', '-x@example.invalid' not in p_bad, str(r_bad.status_code))
+    r_ok = opts_post('ok@example.invalid')
+    p_ok = T.sql("SELECT params FROM jp_extensions WHERE element='com_webganteprima' AND type='component'")
+    check('Options: a normal sender is saved', 'ok@example.invalid' in p_ok, str(r_ok.status_code))
+    T.sql("UPDATE jp_extensions SET params='%s' WHERE element='com_webganteprima' AND type='component'" % saved.replace("\\", "\\\\").replace("'", "''"))
     for k in ('notify_from_email', 'notify_from_name', 'history_months'):
         check('Options page has the field ' + k, 'name="jform[%s]"' % k in r.text)
 
